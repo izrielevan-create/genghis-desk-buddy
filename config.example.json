@@ -1,0 +1,20 @@
+{
+  "webhookUrl": "",
+  "webhookKey": "",
+  "ntfyServer": "https://ntfy.sh",
+  "ntfyTopic": "",
+  "ntfyToken": "",
+  "voice": true,
+  "voiceEngine": "natural",
+  "voiceName": "",
+  "voiceRate": 1.0,
+  "listenAfterReply": false,
+  "wander": true,
+  "shape": "teardrop",
+  "color": "#c8102e",
+  "layer": "top",
+  "autostart": false,
+  "model": "blob",
+  "scale": 1.0,
+  "sleepAfterMin": 10
+}

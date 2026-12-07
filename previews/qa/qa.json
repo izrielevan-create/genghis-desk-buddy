@@ -1,0 +1,29 @@
+{
+  "silhouette_iou": 0.997,
+  "eyes_iou": 0.9959,
+  "default_color": "#c8102e",
+  "icon_fill": [
+    255,
+    62,
+    81
+  ],
+  "render_median": [
+    199,
+    25,
+    50
+  ],
+  "render_p25_p75_R": [
+    190,
+    204
+  ],
+  "icon_hsv": [
+    177,
+    193,
+    255
+  ],
+  "render_hsv": [
+    176,
+    223,
+    199
+  ]
+}

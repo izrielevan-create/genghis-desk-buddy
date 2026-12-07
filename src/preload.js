@@ -1,0 +1,28 @@
+const { contextBridge, ipcRenderer } = require('electron');
+const ON = ['reply', 'open-chat', 'talk', 'config', 'ntfy-status', 'do'];
+contextBridge.exposeInMainWorld('pet', {
+  getConfig: () => ipcRenderer.invoke('get-config'),
+  saveConfig: (patch) => ipcRenderer.invoke('save-config', patch),
+  newTopic: () => ipcRenderer.invoke('new-topic'),
+  routinePrompt: () => ipcRenderer.invoke('routine-prompt'),
+  copy: (t) => ipcRenderer.invoke('copy-text', t),
+  sendMessage: (t, opts) => ipcRenderer.invoke('send-message', t, opts || {}),
+  testMessage: () => ipcRenderer.invoke('test-message'),
+  history: () => ipcRenderer.invoke('history'),
+  status: () => ipcRenderer.invoke('status'),
+  voiceStatus: () => ipcRenderer.invoke('voice-status'),
+  transcribe: (wavArrayBuffer) => ipcRenderer.invoke('transcribe', new Uint8Array(wavArrayBuffer)),
+  synthesize: (text) => ipcRenderer.invoke('synthesize', text),
+  setInteractive: (on) => ipcRenderer.send('set-interactive', !!on),
+  focusPet: () => ipcRenderer.send('focus-pet'),
+  moveBy: (dx, dy) => ipcRenderer.invoke('move-by', dx, dy),
+  wanderStep: (dx) => ipcRenderer.invoke('wander-step', dx),
+  dragEnd: () => ipcRenderer.send('drag-end'),
+  openSettings: () => ipcRenderer.send('open-settings'),
+  contextMenu: () => ipcRenderer.send('context-menu'),
+  webglFailed: (msg) => ipcRenderer.send('webgl-failed', String(msg)),
+  log: (...a) => ipcRenderer.send('log', ...a),
+  previewShot: (name, url) => ipcRenderer.send('preview-shot', name, url),
+  previewDone: () => ipcRenderer.send('preview-done'),
+  on: (ch, fn) => { if (ON.includes(ch)) ipcRenderer.on(ch, (_e, ...a) => fn(...a)); },
+});

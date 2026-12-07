@@ -1,0 +1,31 @@
+# Dependencies and packager output
+node_modules/
+dist/
+build/
+out/
+coverage/
+target/
+.cache/
+
+# Voice model weights (download with scripts/fetch-voice-models.sh)
+voice/models/*.bin
+voice/models/*.onnx
+
+# User settings and logs (on Windows these live in %APPDATA%\Genghis Pet\)
+config.json
+state.json
+*.log
+genghis.log
+.env
+.env.*
+
+# Release zip is built next to this repo, never committed
+*.zip
+/genghis-pet-release/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.tmp
+*.swp
+*~

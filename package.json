@@ -1,0 +1,21 @@
+{
+  "name": "genghis-pet",
+  "productName": "Genghis Pet",
+  "version": "5.0.0",
+  "description": "A 3D desktop companion that talks to your real Grok Bot through a routine webhook + ntfy replies.",
+  "main": "src/main.js",
+  "author": "Izriel Bingaman",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "test:all": "sh scripts/test-all.sh",
+    "package:win": "node scripts/package-win.js",
+    "check:package": "node scripts/check-package.js"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.0",
+    "electron": "^45.4.1",
+    "three": "^0.187.0"
+  }
+}
