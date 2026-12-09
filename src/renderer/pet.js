@@ -85,6 +85,7 @@ async function loadCharacter() {
     if (isVrmId(m)) {
       if (/^layered:/.test(m)) { const rl = await api.readLayered(); if (!rl || !rl.ok) throw new Error('read layered: ' + (rl && rl.error)); next = await createLayered(rl.rig, rl.images); }
       else { const r = await api.readModel(m); if (!r || !r.ok) throw new Error('read model: ' + (r && r.error)); next = await createVrm(r.bytes); }
+      if (next && next.setOutfit) next.setOutfit(!!config.cloak);
       api.log('vrm loaded', { name: next.meta && (next.meta.name || next.meta.title), version: next.meta && next.meta.metaVersion });
     }
   } catch (e) { api.log('vrm load failed, using blob', String(e && e.message || e)); next = null; }
@@ -286,6 +287,7 @@ api.on('config', async (c) => {
   const vrmNow = isVrmId(c.model);
   const modelChanged = c.model !== config.model || (!vrmNow && (c.scale !== config.scale || c.shape !== config.shape || c.color !== config.color));
   config = c; applyTheme(); dock && dock.refresh();
+  if (ch && ch.setOutfit) ch.setOutfit(!!c.cloak);
   if (modelChanged) await loadCharacter();
 });
 api.on('ntfy-status', (s) => { connected = !!s.connected; if (!chat.classList.contains('hidden')) chatStatus.textContent = connected ? 'Connected • Enter to send • 🎤 or Ctrl+Alt+V to talk' : 'Reconnecting to reply channel…'; });
@@ -720,6 +722,15 @@ async function runPreviewLayered() {
     if (i === 90) ch.state.nextBlink = 99;
   });
   ch.setLoop(0);
+  // outfit: cloak on (preview PNG + the same two loop clips)
+  ch.setOutfit(true); ch.state.nextBlink = 99; stepN(40); grab('layered-cloak-rest');
+  ch.setLoop(LOOP_T); ch.state.nextIdle = 1e9;
+  stepN(LOOP_T * 3 * FPS);
+  await seq('cloakidle', LOOP_T * FPS, (i) => { if (i === 10) ch.glanceAway(); if (i === 84) { ch.state.nextBlink = 0.001; ch.state.doubleBlink = false; } if (i === 90) ch.state.nextBlink = 99; });
+  const yc = (i) => { if (i === 18) ch.yawn(); };
+  stepN(144 * 2, (i) => yc(i % 144));
+  await seq('cloakyawn', 144, yc);
+  ch.setLoop(0); ch.setOutfit(false); ch.setSpeech(null); stepN(40);
   // talk test from a real audio file (Piper test line), same level->mouth path as the app
   const wavBytes = await api.previewWav();
   if (wavBytes) {

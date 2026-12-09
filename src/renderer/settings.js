@@ -162,7 +162,7 @@ $('test').onclick = async () => {
 // ---------- behavior / system ----------
 $('followStrength').oninput = () => { $('followVal').textContent = Math.round(Number($('followStrength').value) * 100) + '%'; };
 $('followStrength').onchange = () => quick('followStrength', Number($('followStrength').value));
-for (const k of ['hoverReact', 'clickBlink', 'autoHide', 'wander', 'autostart']) $(k).onchange = () => quick(k, $(k).checked);
+for (const k of ['cloak', 'hoverReact', 'clickBlink', 'autoHide', 'wander', 'autostart']) $(k).onchange = () => quick(k, $(k).checked);
 $('sleepAfterMin').onchange = () => quick('sleepAfterMin', Math.max(1, Number($('sleepAfterMin').value) || 10));
 $('layer').onchange = () => quick('layer', $('layer').value);
 $('theme').onchange = async () => { await quick('theme', $('theme').value); document.body.classList.toggle('light', cfg.theme === 'light'); };
@@ -185,7 +185,7 @@ async function load() {
   $('micSensitivity').value = cfg.micSensitivity || 1; $('micSensitivity').oninput();
   $('talkKey').value = cfg.talkKey || 'Control+Alt+V'; if (!$('talkKey').value) $('talkKey').value = 'Control+Alt+V';
   $('followStrength').value = cfg.followStrength == null ? 0.7 : cfg.followStrength; $('followStrength').oninput();
-  $('hoverReact').checked = cfg.hoverReact !== false; $('clickBlink').checked = cfg.clickBlink !== false; $('autoHide').checked = !!cfg.autoHide;
+  $('cloak').checked = !!cfg.cloak; $('hoverReact').checked = cfg.hoverReact !== false; $('clickBlink').checked = cfg.clickBlink !== false; $('autoHide').checked = !!cfg.autoHide;
   $('wander').checked = !!cfg.wander; $('autostart').checked = !!cfg.autostart;
   $('layer').value = cfg.layer === 'desktop' ? 'desktop' : 'top'; $('theme').value = cfg.theme === 'light' ? 'light' : 'dark';
   fillVoices(); await fillModels();

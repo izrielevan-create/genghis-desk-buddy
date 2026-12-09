@@ -19,8 +19,8 @@ export async function createLayered(rig, images) {
     const bmp = await createImageBitmap(blob, { imageOrientation: 'flipY', premultiplyAlpha: 'none' });
     const t = new THREE.Texture(bmp); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = true;
     t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.needsUpdate = true; tex.push(t);
-    const segX = L.name === 'base' ? 34 : L.kind === 'hair' ? 3 : L.kind === 'arm' ? 8 : L.kind === 'eye' ? 18 : 5;
-    const segY = L.name === 'base' ? 28 : L.kind === 'hair' ? 16 : L.kind === 'arm' ? 16 : L.kind === 'eye' ? 12 : 3;
+    const segX = L.name === 'base' ? 34 : L.kind === 'hair' ? 3 : L.kind === 'arm' ? 8 : L.kind === 'eye' ? 18 : L.kind === 'cloak' ? 30 : L.kind === 'chain' ? 12 : 5;
+    const segY = L.name === 'base' ? 28 : L.kind === 'hair' ? 16 : L.kind === 'arm' ? 16 : L.kind === 'eye' ? 12 : L.kind === 'cloak' ? 26 : L.kind === 'chain' ? 6 : 3;
     const geo = new THREE.BufferGeometry();
     const nv = (segX + 1) * (segY + 1);
     const pos = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), rest = new Float32Array(nv * 2);
@@ -47,11 +47,11 @@ export async function createLayered(rig, images) {
     t: 0, mode: 'idle', gaze: { yaw: 0, pitch: 0, headW: 0, bodyW: 0 }, gx: 0, gy: 0, hover: 0, hoverT: 0,
     blink: 0, blinkT: -1, blinkDur: 0.14, nextBlink: rnd(1.5, 4), doubleBlink: false,
     speechIn: null, tone: 0.5, env: 0, mouthState: 0, mouthShape: 'mouthSlight', shapeSince: 0, lastEnv: 0, emph: 0, openHold: 0,
-    yawnP: 0, yawnT: -1, yawnTarget: 0, yawnRaw: 0, loopT: 0, glance: 0, glanceT: -1, glanceDir: 1, smile: 0, smileT: -1, breathBoost: 0, boostT: -1,
+    yawnP: 0, yawnT: -1, yawnTarget: 0, yawnRaw: 0, loopT: 0, outfit: 0, outfitT: 0, glance: 0, glanceT: -1, glanceDir: 1, smile: 0, smileT: -1, breathBoost: 0, boostT: -1,
     nextIdle: rnd(18, 32), moodBrow: { dy: 0, rot: 0, dyL: 0, dyR: 0 }, headDx: 0, headDy: 0, headRot: 0, swayX: 0, tilt: 0,
     sleep: 0, eyeX: 0, eyeY: 0, hairSpring: {}, prevRoot: {}, forced: null,
   };
-  for (const n of Object.keys(layers)) if (layers[n].L.kind === 'hair') st.hairSpring[n] = { x: 0, v: 0 };
+  for (const n of Object.keys(layers)) if (layers[n].L.kind === 'hair' || layers[n].L.kind === 'chain') st.hairSpring[n] = { x: 0, v: 0 };
 
   // ---- deformation field (reference px) ----
   const D = { swayX: 0, tilt: 0, breath: 0, headRot: 0, headDx: 0, headDy: 0, shr: 0, t: 0 };
@@ -92,6 +92,7 @@ export async function createLayered(rig, images) {
     meta: { name: 'Genghis (2D layered)', title: 'Genghis (2D layered)', metaVersion: 'layers' },
     hitMeshes: [], frame: { top: 0.81, headY: 0.64, hipsY: 0.12, chestY: 0.36, height: 0.86 },
     play(mode) { st.mode = mode; if (mode !== 'idle') abortYawn(); },
+    setOutfit(on) { st.outfitT = on ? 1 : 0; },
     setLoop(T) { st.loopT = T || 0; },
     setEyes() {}, lookAt() {}, burst() {},
     setGaze(g) { st.gaze = g; },
@@ -197,6 +198,7 @@ export async function createLayered(rig, images) {
     st.headDyT = talkBob + st.gy * gH * -3 - st.yawnP * 4 + st.sleep * 9 + Math.sin(t * F(breathRate)) * 0.6 + st.hover * -2;
     st.headRot = damp(st.headRot, st.headRotT, 12, dt); st.headDx = damp(st.headDx, st.headDxT, 10, dt); st.headDy = damp(st.headDy, st.headDyT, 14, dt);
     D.headRot = st.headRot; D.headDx = st.headDx; D.headDy = st.headDy;
+    st.outfit = damp(st.outfit, st.outfitT, 7, dt); if (Math.abs(st.outfit - st.outfitT) < 0.004) st.outfit = st.outfitT;
     // ----- hair springs (driven by the head/body motion at each root) -----
     const dts = Math.max(dt, 1e-3);
     for (const n of Object.keys(st.hairSpring)) {
@@ -217,6 +219,7 @@ export async function createLayered(rig, images) {
       else if (L.kind === 'brow') {
         oy = mb.dy + (L.side === 'L' ? mb.dyL : mb.dyR);
         rot = (L.side === 'L' ? 1 : -1) * mb.rot * -1;
+      } else if (L.kind === 'cloak' || L.kind === 'chain') { a = st.outfit;
       } else if (L.kind === 'arm') {
         // physical raise: the whole arm layer travels from below the cloak line up to the mouth along a curved path (no opacity change)
         const p = st.yawnP, e = 1 - p;
@@ -233,6 +236,11 @@ export async function createLayered(rig, images) {
         if (isHair) {
           const s = clamp((y - L.root[1]) / L.len, 0, 1), sw = Math.pow(s, 1.5);
           dx += (sp.x + Math.sin(t * F(1.15) + L.phase + s * 1.8) * L.amp * 0.45) * sw; dy += -Math.abs(sp.x) * 0.05 * sw;
+        }
+        if (L.kind === 'chain') {                       // chain swags: ends pinned at the clasps, middle swings on a light spring and lifts a little
+          const sp2 = st.hairSpring[n]; let w;
+          if (L.anchor === 'both') w = Math.sin(Math.PI * clamp((x - L.x) / L.w, 0, 1)); else w = Math.pow(clamp(Math.hypot(x - L.root[0], y - L.root[1]) / L.len, 0, 1), 1.2);
+          dx += (sp2.x + Math.sin(t * F(1.3) + L.phase + x / 90) * L.amp * 0.4) * w; dy += (Math.abs(sp2.x) * 0.35 + Math.sin(t * F(1.7) + L.phase) * 0.8) * w;
         }
         if (L.kind === 'eye' && st.sEye < 0.999) {   // lids come down: squash the open eye toward the lid line
           const cx = L.cx, cy = L.cy, yl = 207, u = (x - cx) / 56, v = (y - cy) / 27, w = 1 - sstep(0.7, 1.0, Math.hypot(u, v));

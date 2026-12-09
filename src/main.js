@@ -72,6 +72,7 @@ const DEFAULT_CONFIG = {
   scale: 1.0,
   expanded: false,        // tray "Bigger" toggle: makes the character 1.3x bigger
   followStrength: 0.7,    // 0..1 how strongly she follows the cursor (eyes -> head -> upper body as it gets closer)
+  cloak: false,           // optional dark fur cloak with a shoulder chain on the layered Genghis (off = her original look)
   hoverReact: true,       // small surprised "oh" when the cursor touches her
   clickBlink: true,       // single click = deliberate blink (double-click still opens the type box)
   autoHide: false,        // fade out when not hovered; clicks pass through
@@ -345,6 +346,7 @@ function menuTemplate({ forPet = false } = {}) {
       { label: 'Load VRM file…', click: () => loadVrmFile().catch(e => log('load vrm failed', String(e))) },
       { label: 'Open models folder', click: () => { fs.mkdirSync(userModelsDir(), { recursive: true }); shell.openPath(userModelsDir()); } },
     ] },
+    ...(/^layered:/.test(String(config.model || '')) ? [{ label: 'Outfit: cloak', type: 'checkbox', checked: !!config.cloak, click: (m) => { config.cloak = m.checked; saveConfig(); send('config', publicConfig()); buildTray(); } }] : []),
     { label: 'Bigger (expanded)', type: 'checkbox', checked: !!config.expanded, click: (m) => { config.expanded = m.checked; saveConfig(); applyWinSize(); send('config', publicConfig()); buildTray(); } },
     { type: 'separator' },
     { label: 'Test bubble + voice (no bot)', click: () => { bringUp(); send('reply', { text: 'Reporting for duty, chief. This is a local test. No bot needed.', local: true }); } },

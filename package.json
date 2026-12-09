@@ -1,7 +1,7 @@
 {
   "name": "genghis-pet",
   "productName": "Genghis Pet",
-  "version": "6.1.1",
+  "version": "6.2.0",
   "description": "A 3D desktop companion that talks to your real Grok Bot through a routine webhook + ntfy replies.",
   "main": "src/main.js",
   "author": "Izriel Bingaman",
