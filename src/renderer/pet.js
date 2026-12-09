@@ -21,6 +21,7 @@ let config = await api.getConfig();
 
 // ---------- three.js scene ----------
 const BUBBLE_SPACE = 160;
+const HEADROOM = 64;   // extra canvas px above the old stage top (layered Genghis)
 const isVrmId = (m) => /^(vrm(user)?|layered):/.test(String(m || ''));
 let W = PREVIEW && !PREVIEW_VRM ? 600 : 340, H = PREVIEW && !PREVIEW_VRM ? 600 : 280;
 if (PREVIEW && !PREVIEW_VRM) { canvas.style.width = W + 'px'; canvas.style.height = H + 'px'; }
@@ -49,7 +50,8 @@ function blobCamera() {
 // VRM: waist-up framing (like AIRI's desktop girl), model nudged left to leave room for the buttons
 function vrmCamera() {
   const f = ch.frame; const bottom = f.hipsY - 0.12, top = f.top + 0.05;
-  const vh = top - bottom, cy = (top + bottom) / 2;
+  let vh = top - bottom, cy = (top + bottom) / 2;
+  if (ch.layered) { vh = vh * H / Math.max(1, H - HEADROOM); cy = bottom + vh / 2; }   // same scale, extra view above the old top
   camera.fov = 22; camera.aspect = W / H;
   const d = (vh / 2) / Math.tan((camera.fov / 2) * Math.PI / 180);
   const shift = ch.layered ? 0 : (W > 0 ? (30 / W) : 0) * vh * camera.aspect; // VRM: ~30 px to the left
@@ -707,6 +709,11 @@ async function runPreviewLayered() {
   ch.setGaze({ yaw: 30, pitch: -6, headW: 0.8, bodyW: 0.5 }); stepN(30); grab('layered-look-right');
   ch.setGaze({ yaw: -30, pitch: 4, headW: 0.8, bodyW: 0.5 }); stepN(30); grab('layered-look-left');
   ch.setGaze({ yaw: 0, pitch: 0, headW: 0, bodyW: 0 }); stepN(30);
+  // eyes looking in 8 directions (iris tracking) + rest-face close-up source
+  ch.state.nextBlink = 99; ch.state.nextIdle = 1e9;
+  const dirs = [['right', 1, 0], ['down-right', 0.7, -0.7], ['down', 0, -1], ['down-left', -0.7, -0.7], ['left', -1, 0], ['up-left', -0.7, 0.7], ['up', 0, 1], ['up-right', 0.7, 0.7]];
+  for (const [nm, dx, dy] of dirs) { ch.setGaze({ yaw: dx * 32, pitch: dy * 24, headW: 0.25, bodyW: 0 }); stepN(40); grab('eyes-' + nm); }
+  ch.setGaze({ yaw: 0, pitch: 0, headW: 0, bodyW: 0 }); stepN(40); grab('eyes-center');
   // yawn: rise, hold, lower; rendered as a 6 s seamless loop (periodic idle + the yawn fired at 0.75 s, warmed up so springs are periodic)
   ch.setLoop(6); ch.state.nextBlink = 99; ch.state.nextIdle = 1e9;
   const yawnCycle = (i) => { if (i === 18) ch.yawn(); };

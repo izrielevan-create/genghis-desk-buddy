@@ -13,7 +13,8 @@ const DEBUG = SMOKE || !!process.env.GENGHIS_DEBUG;
 
 let WIN_W = 340;   // window size in DIPs; VRM models get a taller window (see computeWinSize)
 let WIN_H = 440;
-const BUBBLE_SPACE = 160; // room above the character for the speech bubble / chat box
+const BUBBLE_SPACE = 160;
+const HEADROOM = 64; // extra canvas px above the stage top for the layered Genghis (crown of her hair + motion) // room above the character for the speech bubble / chat box
 const TALK_KEY_DEFAULT = 'Control+Alt+V';
 const CHAT_KEY = 'Control+Alt+Space';
 
@@ -167,8 +168,10 @@ function computeWinSize() {
   const eff = Math.min(2.2, Math.max(0.4, (Number(config.scale) || 1) * (config.expanded ? 1.3 : 1)));
   const canvasH = Math.round(Math.min(wa.height * 0.85, Math.max(220, wa.height * 0.34 * eff)));
   const layered = /^layered:/.test(String(config.model || ''));
-  const w = Math.max(300, Math.round(canvasH * (layered ? 1.27 : 0.62)) + 64); // + room for the floating buttons on the right
-  return { w, h: canvasH + BUBBLE_SPACE };
+  let w = Math.max(300, Math.round(canvasH * (layered ? 1.27 : 0.62)) + 64); // + room for the floating buttons on the right
+  let h = canvasH + BUBBLE_SPACE;
+  if (layered) { const r = (canvasH + HEADROOM) / canvasH; w = Math.round(w * r); h = Math.round(canvasH * r) + BUBBLE_SPACE; }   // headroom above her hair, same character size
+  return { w, h };
 }
 function applyWinSize() {
   const { w, h } = computeWinSize();
@@ -437,6 +440,7 @@ ipcMain.handle('read-layered', () => {
   try {
     const dir = layeredDir(); const rig = JSON.parse(fs.readFileSync(path.join(dir, 'rig-layers.json'), 'utf8')); const images = {};
     for (const L of rig.layers) images[L.file] = fs.readFileSync(path.join(dir, path.basename(L.file)));
+    for (const m of Object.values(rig.eyeMasks || {})) images[m.file] = fs.readFileSync(path.join(dir, path.basename(m.file)));
     return { ok: true, rig, images };
   } catch (e) { log('read-layered failed', String(e && e.message || e)); return { ok: false, error: String(e && e.message || e) }; }
 });

@@ -19,8 +19,8 @@ export async function createLayered(rig, images) {
     const bmp = await createImageBitmap(blob, { imageOrientation: 'flipY', premultiplyAlpha: 'none' });
     const t = new THREE.Texture(bmp); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = true;
     t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.needsUpdate = true; tex.push(t);
-    const segX = L.name === 'base' ? 34 : L.kind === 'hair' ? 3 : L.kind === 'arm' ? 8 : L.kind === 'eye' ? 18 : L.kind === 'cloak' ? 30 : L.kind === 'chain' ? 12 : 5;
-    const segY = L.name === 'base' ? 28 : L.kind === 'hair' ? 16 : L.kind === 'arm' ? 16 : L.kind === 'eye' ? 12 : L.kind === 'cloak' ? 26 : L.kind === 'chain' ? 6 : 3;
+    const segX = L.name === 'base' ? 34 : L.kind === 'hair' ? 3 : L.kind === 'arm' ? 8 : L.kind === 'eye' || L.kind === 'iris' ? 18 : L.kind === 'cloak' ? 30 : L.kind === 'chain' ? 12 : 5;
+    const segY = L.name === 'base' ? 28 : L.kind === 'hair' ? 16 : L.kind === 'arm' ? 16 : L.kind === 'eye' || L.kind === 'iris' ? 12 : L.kind === 'cloak' ? 26 : L.kind === 'chain' ? 6 : 3;
     const geo = new THREE.BufferGeometry();
     const nv = (segX + 1) * (segY + 1);
     const pos = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), rest = new Float32Array(nv * 2);
@@ -33,12 +33,28 @@ export async function createLayered(rig, images) {
     const idx = [];
     for (let j = 0; j < segY; j++) for (let i = 0; i < segX; i++) { const a = j * (segX + 1) + i, b = a + 1, c = a + segX + 1, d = c + 1; idx.push(a, c, b, b, c, d); }
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); geo.setIndex(idx);
+    geo.setAttribute('aRest', new THREE.BufferAttribute(rest.slice(), 2));   // reference-px rest position (does not follow iris offsets) -> eye-opening clip mask
     const mat = new THREE.MeshBasicMaterial({ map: t, transparent: true, depthTest: false, depthWrite: false, toneMapped: false });
+    if (L.kind === 'iris' && rig.eyeMasks && rig.eyeMasks[L.side] && images[rig.eyeMasks[L.side].file]) {
+      const M = rig.eyeMasks[L.side];
+      const mb = await createImageBitmap(new Blob([images[M.file]], { type: 'image/png' }), { imageOrientation: 'flipY', premultiplyAlpha: 'none' });
+      const mt = new THREE.Texture(mb); mt.flipY = false; mt.generateMipmaps = false; mt.minFilter = THREE.LinearFilter; mt.magFilter = THREE.LinearFilter; mt.needsUpdate = true; tex.push(mt);
+      mat.onBeforeCompile = (sh) => {
+        sh.uniforms.uMask = { value: mt };
+        sh.uniforms.uMaskRect = { value: new THREE.Vector4(M.x, M.y, M.w, M.h) };
+        sh.uniforms.uIrisOff = { value: new THREE.Vector2(0, 0) };
+        mat.userData.maskUniforms = sh.uniforms;
+        sh.vertexShader = 'attribute vec2 aRest;\nvarying vec2 vRest;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = aRest;');
+        sh.fragmentShader = 'uniform sampler2D uMask;\nuniform vec4 uMaskRect;\nuniform vec2 uIrisOff;\nvarying vec2 vRest;\n' + sh.fragmentShader.replace('#include <alphamap_fragment>',
+          '#include <alphamap_fragment>\nvec2 mUv = (vRest + uIrisOff - uMaskRect.xy) / uMaskRect.zw;\nfloat mk = (mUv.x < 0.0 || mUv.x > 1.0 || mUv.y < 0.0 || mUv.y > 1.0) ? 0.0 : texture2D(uMask, vec2(mUv.x, 1.0 - mUv.y)).r;\ndiffuseColor.a *= mk;');
+      };
+    }
     const mesh = new THREE.Mesh(geo, mat); mesh.renderOrder = L.z * 10 + (L.name.endsWith('R') ? 1 : 0); mesh.frustumCulled = false;
     root.add(mesh);
     layers[L.name] = { L, mesh, mat, pos, rest, nv, a: 1, off: [0, 0], rot: 0, pivot: L.pivot || [L.x + L.w / 2, L.y + L.h / 2] };
   }
   const get = (n) => layers[n];
+  const IRIS_X = 17, IRIS_Y = 8;   // max iris travel in reference px (clamped gaze -1..1); the eye-opening mask cuts anything past the lids
   const mouthNames = ['mouthSlight', 'mouthAa', 'mouthOh', 'mouthEe', 'mouthYawn'];
   const mouthA = { mouthSlight: 0, mouthAa: 0, mouthOh: 0, mouthEe: 0, mouthYawn: 0 };
 
@@ -47,7 +63,7 @@ export async function createLayered(rig, images) {
     t: 0, mode: 'idle', gaze: { yaw: 0, pitch: 0, headW: 0, bodyW: 0 }, gx: 0, gy: 0, hover: 0, hoverT: 0,
     blink: 0, blinkT: -1, blinkDur: 0.14, nextBlink: rnd(1.5, 4), doubleBlink: false,
     speechIn: null, tone: 0.5, env: 0, mouthState: 0, mouthShape: 'mouthSlight', shapeSince: 0, lastEnv: 0, emph: 0, openHold: 0,
-    yawnP: 0, yawnT: -1, yawnTarget: 0, yawnRaw: 0, loopT: 0, outfit: 0, outfitT: 0, glance: 0, glanceT: -1, glanceDir: 1, smile: 0, smileT: -1, breathBoost: 0, boostT: -1,
+    yawnP: 0, yawnT: -1, yawnTarget: 0, yawnRaw: 0, loopT: 0, outfit: 0, ix: 0, iy: 0, sacX: 0, sacY: 0, stillT: 0, nextSacc: 2, lastTgx: 0, lastTgy: 0, lidA: 0, outfitT: 0, glance: 0, glanceT: -1, glanceDir: 1, smile: 0, smileT: -1, breathBoost: 0, boostT: -1,
     nextIdle: rnd(18, 32), moodBrow: { dy: 0, rot: 0, dyL: 0, dyR: 0 }, headDx: 0, headDy: 0, headRot: 0, swayX: 0, tilt: 0,
     sleep: 0, eyeX: 0, eyeY: 0, hairSpring: {}, prevRoot: {}, forced: null,
   };
@@ -119,6 +135,22 @@ export async function createLayered(rig, images) {
     if (st.mode === 'thinking') { tgx = -0.55; tgy = 0.5; }        // eyes drift up-left while she thinks
     if (st.glanceT >= 0) { st.glanceT += dt; const k = Math.sin(Math.PI * clamp(st.glanceT / 2.0, 0, 1)); tgx = st.glanceDir * 0.9 * k + tgx * (1 - k); tgy = -0.2 * k + tgy * (1 - k); if (st.glanceT > 2.0) st.glanceT = -1; }
     st.gx = damp(st.gx, tgx, 7, dt); st.gy = damp(st.gy, tgy, 7, dt);
+    // ----- iris: follows the gaze with eased motion; small random saccades (look-arounds) when the gaze target has been still for a while -----
+    {
+      const moved = Math.abs(tgx - st.lastTgx) + Math.abs(tgy - st.lastTgy) > 0.004;
+      st.lastTgx = tgx; st.lastTgy = tgy;
+      if (moved) st.stillT = 0; else st.stillT += dt;
+      st.nextSacc -= dt;
+      if (st.stillT > 1.4 && st.nextSacc <= 0 && st.lidA < 0.5) {
+        const ang = Math.random() * Math.PI * 2, r = 0.25 + Math.random() * 0.5;
+        st.sacX = Math.cos(ang) * r; st.sacY = Math.sin(ang) * r * 0.55;
+        if (Math.random() < 0.3) { st.sacX = 0; st.sacY = 0; }
+        st.nextSacc = rnd(1.2, 3.4);
+      }
+      if (st.stillT <= 1.4) { st.sacX = 0; st.sacY = 0; }
+      const tx = clamp(st.gx + st.sacX, -1, 1), ty = clamp(st.gy + st.sacY, -1, 1);
+      st.ix = damp(st.ix, tx, 9, dt); st.iy = damp(st.iy, ty, 9, dt);
+    }
     // ----- idle scheduler -----
     const busy = talking || st.mode !== 'idle' || st.hoverT > 0.5;
     if (busy) abortYawn();
@@ -157,7 +189,6 @@ export async function createLayered(rig, images) {
     st.emph = Math.max(0, st.emph - dt * 3.2);
     let want = null;
     if (yr > 0.34 && !talking) want = yr > 0.72 ? 'mouthYawn' : yr > 0.52 ? 'mouthAa' : 'mouthSlight';
-    else if (st.hover > 0.5 && !talking) want = 'mouthOh';
     else if (st.smile > 0.5 && !talking && yr < 0.05) want = 'mouthEe';
     else if (st.mouthState === 1) want = 'mouthSlight';
     else if (st.mouthState === 2) {
@@ -183,6 +214,7 @@ export async function createLayered(rig, images) {
     // eyelids: s = 1 open .. 0 closed (blink, yawn squint, sleep); the open-eye patch is squashed toward the lid line, closed-lid sprite crossfades in between 0.45 and 0.15
     const sYawn = 1 - 0.62 * sstep(0.28, 0.55, yr) - 0.38 * sstep(0.55, 0.8, yr);
     st.sEye = Math.min(sYawn, 1 - clamp(st.blink, 0, 1), 1 - st.sleep);
+    { const c = 1 - st.sEye; st.lidA = c * c * (3 - 2 * c); }          // closed-lid layer opacity (clean crossfade, no squashing)
     // ----- body / head -----
     const breathRate = 1.55, breath = Math.sin(t * F(breathRate)) * (1 + st.breathBoost * 1.8) + Math.sin(t * F(0.5)) * 0.15;
     D.breath = breath;
@@ -213,8 +245,10 @@ export async function createLayered(rig, images) {
     for (const n of Object.keys(layers)) {
       const lay = layers[n], L = lay.L, pos = lay.pos, rest = lay.rest;
       let a = 1, ox = 0, oy = 0, rot = 0, piv = lay.pivot;
-      if (L.kind === 'eye') { ox = st.gx * 2.6 * (0.3 + 0.7 * st.sEye); oy = -st.gy * 1.4; }
-      else if (L.kind === 'blink') { a = clamp((0.45 - st.sEye) / 0.3, 0, 1); a = a * a * (3 - 2 * a); }
+      if (L.kind === 'eye') { a = 1 - st.lidA; }
+      else if (L.kind === 'iris') { a = 1 - st.lidA; ox = st.ix * IRIS_X; oy = -st.iy * IRIS_Y;
+        const mu = lay.mat.userData.maskUniforms; if (mu && mu.uIrisOff) mu.uIrisOff.value.set(ox, oy); }   // clip mask stays on the eye opening while the iris slides   // iris follows the gaze; clipped to the eye opening by its mask
+      else if (L.kind === 'blink') { a = st.lidA; }
       else if (L.kind === 'mouth') { a = mouthA[n]; }
       else if (L.kind === 'brow') {
         oy = mb.dy + (L.side === 'L' ? mb.dyL : mb.dyR);
@@ -241,10 +275,6 @@ export async function createLayered(rig, images) {
           const sp2 = st.hairSpring[n]; let w;
           if (L.anchor === 'both') w = Math.sin(Math.PI * clamp((x - L.x) / L.w, 0, 1)); else w = Math.pow(clamp(Math.hypot(x - L.root[0], y - L.root[1]) / L.len, 0, 1), 1.2);
           dx += (sp2.x + Math.sin(t * F(1.3) + L.phase + x / 90) * L.amp * 0.4) * w; dy += (Math.abs(sp2.x) * 0.35 + Math.sin(t * F(1.7) + L.phase) * 0.8) * w;
-        }
-        if (L.kind === 'eye' && st.sEye < 0.999) {   // lids come down: squash the open eye toward the lid line
-          const cx = L.cx, cy = L.cy, yl = 207, u = (x - cx) / 56, v = (y - cy) / 27, w = 1 - sstep(0.7, 1.0, Math.hypot(u, v));
-          if (y > yl) dy += (yl - y) * (1 - st.sEye) * w;
         }
         if (rot) { const r = rotAround(x, y, piv[0], piv[1], rot); dx += r[0] - x; dy += r[1] - y; }
         dx += ox; dy += oy;
