@@ -1,0 +1,4 @@
+[
+  { "id": "vrm1-sample-pixiv", "file": "vrm1-sample-pixiv.vrm", "name": "Anime girl (pixiv VRM 1.0 sample)", "license": "VRM Public License 1.0", "credit": "(c) 2022 pixiv Inc.", "source": "https://github.com/vrm-c/vrm-specification/tree/master/samples/VRM1_Constraint_Twist_Sample" },
+  { "id": "seed-san", "file": "seed-san.vrm", "name": "Seed-san (VirtualCast)", "license": "VRM Public License 1.0", "credit": "Seed-san model by VirtualCast, Inc.", "source": "https://github.com/vrm-c/vrm-specification/tree/master/samples/Seed-san" }
+]

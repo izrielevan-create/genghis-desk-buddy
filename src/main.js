@@ -1,5 +1,5 @@
 // Genghis Pet - main process
-const { app, BrowserWindow, Tray, Menu, ipcMain, screen, globalShortcut, nativeImage, clipboard, shell, session, net, powerMonitor } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, screen, globalShortcut, nativeImage, clipboard, shell, session, net, powerMonitor, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
@@ -11,9 +11,10 @@ const PREVIEW_DIR = process.env.GENGHIS_PREVIEW_DIR || null; // headless preview
 const SMOKE = process.env.GENGHIS_SMOKE === '1';
 const DEBUG = SMOKE || !!process.env.GENGHIS_DEBUG;
 
-const WIN_W = 340;
-const WIN_H = 440;
-const TALK_KEY = 'Control+Alt+V';
+let WIN_W = 340;   // window size in DIPs; VRM models get a taller window (see computeWinSize)
+let WIN_H = 440;
+const BUBBLE_SPACE = 160; // room above the character for the speech bubble / chat box
+const TALK_KEY_DEFAULT = 'Control+Alt+V';
 const CHAT_KEY = 'Control+Alt+Space';
 
 let petWin = null, settingsWin = null, tray = null;
@@ -64,8 +65,17 @@ const DEFAULT_CONFIG = {
   color: '#c8102e',
   layer: 'top',           // 'top' | 'desktop'
   autostart: false,
-  model: 'blob',
+  model: 'blob',          // 'blob' | 'robot' | 'vrm:<bundled id>' | 'vrmuser:<file in %APPDATA%/Genghis Pet/models>' | legacy .glb path
   scale: 1.0,
+  expanded: false,        // tray "Bigger" toggle: makes the character 1.3x bigger
+  followStrength: 0.7,    // 0..1 how strongly she follows the cursor (eyes -> head -> upper body as it gets closer)
+  hoverReact: true,       // small surprised "oh" when the cursor touches her
+  clickBlink: true,       // single click = deliberate blink (double-click still opens the type box)
+  autoHide: false,        // fade out when not hovered; clicks pass through
+  theme: 'dark',          // 'dark' | 'light' (floating buttons, bubble, settings)
+  micDeviceId: '',        // '' = Windows default mic
+  micSensitivity: 1.0,    // 0.5 (needs louder speech) .. 2 (picks up quiet speech)
+  talkKey: 'Control+Alt+V',
   sleepAfterMin: 10,
 };
 const DEFAULT_STATE = { x: null, y: null, displayId: null, lastNtfyId: null, hidden: false, history: [], gpuFallback: false };
@@ -110,8 +120,76 @@ function onSomeScreen(x, y) {
 // with different scaling can otherwise grow/shrink.
 function placePet(x, y) { if (petWin && !petWin.isDestroyed()) petWin.setBounds({ x: Math.round(x), y: Math.round(y), width: WIN_W, height: WIN_H }); }
 
+// ---------- character models (bundled + user VRMs) ----------
+const isVrm = (m) => /^vrm(user)?:/.test(String(m || ''));
+function userModelsDir() { return path.join(app.getPath('userData'), 'models'); }
+function bundledVrms() { try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'assets', 'vrm', 'models.json'), 'utf8')); } catch (e) { log('models.json unreadable', String(e)); return []; } }
+function listModels() {
+  const out = [{ id: 'blob', name: 'Genghis (3D Grok Bot shape)', kind: 'blob' }, { id: 'robot', name: 'Robot (RobotExpressive, CC0)', kind: 'glb' }];
+  for (const m of bundledVrms()) out.push({ id: 'vrm:' + m.id, name: m.name, kind: 'vrm', bundled: true, license: m.license, credit: m.credit });
+  try { fs.mkdirSync(userModelsDir(), { recursive: true }); for (const f of fs.readdirSync(userModelsDir()).filter(f => /\.vrm$/i.test(f)).sort()) out.push({ id: 'vrmuser:' + f, name: f.replace(/\.vrm$/i, '') + ' (your file)', kind: 'vrm', bundled: false }); }
+  catch (e) { log('user models dir', String(e)); }
+  if (config && !out.some(m => m.id === config.model) && /\.glb$/i.test(String(config.model))) out.push({ id: config.model, name: path.basename(config.model), kind: 'glb' });
+  return out;
+}
+function modelPath(id) {
+  id = String(id || '');
+  if (id.startsWith('vrm:')) { const m = bundledVrms().find(x => x.id === id.slice(4)); return m ? path.join(__dirname, 'assets', 'vrm', path.basename(m.file)) : null; }
+  if (id.startsWith('vrmuser:')) { const f = path.basename(id.slice(8)); return /\.vrm$/i.test(f) ? path.join(userModelsDir(), f) : null; }
+  return null;
+}
+function setModel(id) { config.model = id; saveConfig(); applyWinSize(); send('config', publicConfig()); buildTray(); }
+async function loadVrmFile() {
+  const r = await dialog.showOpenDialog(settingsWin || undefined, { title: 'Load a VRM avatar', properties: ['openFile'], filters: [{ name: 'VRM avatar', extensions: ['vrm'] }] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const src = r.filePaths[0];
+  if (fs.statSync(src).size > 300 * 1048576) { dialog.showErrorBox('Genghis Pet', 'That file is over 300 MB. Pick a smaller VRM.'); return null; }
+  fs.mkdirSync(userModelsDir(), { recursive: true });
+  let name = path.basename(src).replace(/[^\w .()-]/g, '_'); if (!/\.vrm$/i.test(name)) name += '.vrm';
+  const dest = path.join(userModelsDir(), name);
+  if (path.resolve(src) !== path.resolve(dest)) fs.copyFileSync(src, dest);
+  log('vrm loaded into models folder', { bytes: fs.statSync(dest).size });
+  setModel('vrmuser:' + name);
+  return 'vrmuser:' + name;
+}
+
+// ---------- window size: VRM = upper body at about a third of the screen height ----------
+function computeWinSize() {
+  if (!isVrm(config && config.model)) return { w: 340, h: 440 };
+  const wa = screen.getPrimaryDisplay().workArea;
+  const eff = Math.min(2.2, Math.max(0.4, (Number(config.scale) || 1) * (config.expanded ? 1.3 : 1)));
+  const canvasH = Math.round(Math.min(wa.height * 0.85, Math.max(220, wa.height * 0.34 * eff)));
+  const w = Math.max(300, Math.round(canvasH * 0.62) + 64); // + room for the floating buttons on the right
+  return { w, h: canvasH + BUBBLE_SPACE };
+}
+function applyWinSize() {
+  const { w, h } = computeWinSize();
+  if (w === WIN_W && h === WIN_H) return;
+  const oldW = WIN_W, oldH = WIN_H; WIN_W = w; WIN_H = h;
+  if (!petWin || petWin.isDestroyed()) return;
+  const b = petWin.getBounds();
+  const c = clampPos(b.x + oldW - w, b.y + oldH - h); // keep the bottom-right corner where it was
+  petWin.setResizable(true); placePet(c.x, c.y); petWin.setResizable(false);
+  state.x = c.x; state.y = c.y; saveState();
+  log('window size', { w, h });
+}
+
+// ---------- global cursor feed (look-at works anywhere on screen, not just over the window) ----------
+let cursorTimer = null, lastCursor = '';
+function startCursorFeed() {
+  clearInterval(cursorTimer);
+  cursorTimer = setInterval(() => {
+    if (!petWin || petWin.isDestroyed() || !petWin.isVisible()) return;
+    const p = screen.getCursorScreenPoint(); const b = petWin.getBounds();
+    const key = p.x + ',' + p.y + ',' + b.x + ',' + b.y;
+    if (key === lastCursor) return; lastCursor = key;
+    send('cursor', { x: p.x - b.x, y: p.y - b.y });
+  }, 33);
+}
+
 // ---------- windows ----------
 function createPetWindow() {
+  ({ w: WIN_W, h: WIN_H } = computeWinSize());
   let pos = (state.x == null || !onSomeScreen(state.x, state.y)) ? defaultPos() : clampPos(state.x, state.y);
   petWin = new BrowserWindow({
     width: WIN_W, height: WIN_H, x: pos.x, y: pos.y, useContentSize: true,
@@ -128,7 +206,7 @@ function createPetWindow() {
   applyLayer();
   petWin.on('blur', () => setTimeout(sinkToBottom, 150));
   petWin.on('show', () => setTimeout(sinkToBottom, 50));
-  petWin.loadFile(path.join(__dirname, 'renderer', 'pet.html'), PREVIEW_DIR ? { query: { preview: '1' } } : undefined);
+  petWin.loadFile(path.join(__dirname, 'renderer', 'pet.html'), PREVIEW_DIR ? { query: { preview: '1', ...(process.env.GENGHIS_PREVIEW_MODEL ? { vrm: '1' } : {}) } } : undefined);
   let shown = false;
   const show = () => { if (shown) return; shown = true; if (!state.hidden || PREVIEW_DIR) petWin.showInactive(); };
   petWin.once('ready-to-show', show);
@@ -184,10 +262,12 @@ function applyAutostart() {
   try { app.setLoginItemSettings({ openAtLogin: !!config.autostart, path: process.execPath, args: [] }); } catch (e) { log('autostart failed', String(e)); }
 }
 
-function openSettings() {
-  if (settingsWin) { settingsWin.show(); settingsWin.focus(); return; }
+let settingsSection = null;
+function openSettings(section) {
+  settingsSection = typeof section === 'string' ? section : null;
+  if (settingsWin) { settingsWin.show(); settingsWin.focus(); if (settingsSection) settingsWin.webContents.send('section', settingsSection); return; }
   settingsWin = new BrowserWindow({
-    width: 560, height: 780, title: 'Genghis Pet - Settings', autoHideMenuBar: true, icon: appIcon(),
+    width: 640, height: 780, title: 'Genghis Pet - Settings', autoHideMenuBar: true, icon: appIcon(), backgroundColor: config.theme === 'light' ? '#f4f5f7' : '#121417',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   settingsWin.loadFile(path.join(__dirname, 'renderer', 'settings.html'));
@@ -207,7 +287,24 @@ function resetPosition() { const p = defaultPos(); placePet(p.x, p.y); state.x =
 function quit() { app.isQuitting = true; saveState(true); app.quit(); }
 
 function send(ch, ...args) { if (petWin && !petWin.isDestroyed()) petWin.webContents.send(ch, ...args); }
-function publicConfig() { const { webhookKey, ntfyToken, ...rest } = config; return { ...rest, hasKey: !!webhookKey, version: APP_VERSION, talkKey: 'Ctrl+Alt+V', chatKey: 'Ctrl+Alt+Space' }; }
+let talkKeyRegistered = null;
+function registerTalkKey() {
+  if (talkKeyRegistered) { try { globalShortcut.unregister(talkKeyRegistered); } catch {} talkKeyRegistered = null; }
+  const k = String(config.talkKey || TALK_KEY_DEFAULT);
+  let ok = false; try { ok = globalShortcut.register(k, () => { bringUp(); send('talk'); }); } catch (e) { log('bad talk key', k, String(e)); }
+  if (!ok && k !== TALK_KEY_DEFAULT) { try { ok = globalShortcut.register(TALK_KEY_DEFAULT, () => { bringUp(); send('talk'); }); if (ok) talkKeyRegistered = TALK_KEY_DEFAULT; } catch {} }
+  else if (ok) talkKeyRegistered = k;
+  return ok;
+}
+function prettyKey(k) { return String(k || TALK_KEY_DEFAULT).replace(/Control/g, 'Ctrl').replace(/CommandOrControl/g, 'Ctrl'); }
+function centerPet() { const wa = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea; const x = wa.x + Math.round((wa.width - WIN_W) / 2), y = wa.y + Math.round((wa.height - WIN_H) / 2); placePet(x, y); state.x = x; state.y = y; saveState(); togglePet(true); }
+function modelMenu() { return Menu.buildFromTemplate([
+  ...listModels().map(m => ({ label: m.name, type: 'radio', checked: config.model === m.id || (!config.model && m.id === 'blob'), click: () => setModel(m.id) })),
+  { type: 'separator' },
+  { label: 'Load VRM file…', click: () => loadVrmFile().catch(e => log('load vrm failed', String(e))) },
+  { label: 'Open models folder', click: () => { fs.mkdirSync(userModelsDir(), { recursive: true }); shell.openPath(userModelsDir()); } },
+]); }
+function publicConfig() { const { webhookKey, ntfyToken, ...rest } = config; return { ...rest, hasKey: !!webhookKey, version: APP_VERSION, talkKeyLabel: prettyKey(config.talkKey), chatKey: 'Ctrl+Alt+Space' }; }
 
 // ---------- tray + right-click menu ----------
 function appIcon() {
@@ -225,7 +322,7 @@ function menuTemplate({ forPet = false } = {}) {
   const toggle = (key) => (m) => { config[key] = m.checked; saveConfig(); send('config', publicConfig()); if (key === 'autostart') applyAutostart(); buildTray(); };
   return [
     ...(forPet ? [] : [{ label: `Genghis Pet ${APP_VERSION}`, enabled: false }, { type: 'separator' }]),
-    { label: 'Talk to Genghis (Ctrl+Alt+V)', click: () => { bringUp(); send('talk'); } },
+    { label: `Talk to Genghis (${prettyKey(config.talkKey)})`, click: () => { bringUp(); send('talk'); } },
     { label: 'Type a message… (Ctrl+Alt+Space)', click: () => { bringUp(); send('open-chat'); } },
     { type: 'separator' },
     { label: 'Speak replies out loud', type: 'checkbox', checked: !!config.voice, click: toggle('voice') },
@@ -234,6 +331,14 @@ function menuTemplate({ forPet = false } = {}) {
     { label: 'Stay on top of windows', type: 'radio', checked: config.layer !== 'desktop', click: () => setLayer('top') },
     { label: 'Desktop only (behind windows)', type: 'radio', checked: config.layer === 'desktop', click: () => setLayer('desktop') },
     { label: 'Start with Windows', type: 'checkbox', checked: !!config.autostart, click: toggle('autostart'), visible: process.platform === 'win32' || DEBUG },
+    { type: 'separator' },
+    { label: 'Character', submenu: [
+      ...listModels().map(m => ({ label: m.name, type: 'radio', checked: config.model === m.id || (!config.model && m.id === 'blob'), click: () => setModel(m.id) })),
+      { type: 'separator' },
+      { label: 'Load VRM file…', click: () => loadVrmFile().catch(e => log('load vrm failed', String(e))) },
+      { label: 'Open models folder', click: () => { fs.mkdirSync(userModelsDir(), { recursive: true }); shell.openPath(userModelsDir()); } },
+    ] },
+    { label: 'Bigger (expanded)', type: 'checkbox', checked: !!config.expanded, click: (m) => { config.expanded = m.checked; saveConfig(); applyWinSize(); send('config', publicConfig()); buildTray(); } },
     { type: 'separator' },
     { label: 'Test bubble + voice (no bot)', click: () => { bringUp(); send('reply', { text: 'Reporting for duty, chief. This is a local test. No bot needed.', local: true }); } },
     { label: 'Dance!', click: () => send('do', 'dance') },
@@ -298,11 +403,13 @@ function routinePrompt() { try { return fs.readFileSync(path.join(__dirname, 'ro
 ipcMain.handle('get-config', (e) => {
   // only the Settings window gets the key back (to show it); the pet never needs it
   const full = settingsWin && e.sender === settingsWin.webContents;
-  return full ? { ...config, version: APP_VERSION, userData: app.getPath('userData'), voiceAvail: voiceStatus() } : publicConfig();
+  // secrets never leave the main process: Settings only learns whether they are set
+  return full ? { ...publicConfig(), hasNtfyToken: !!config.ntfyToken, userData: app.getPath('userData'), voiceAvail: voiceStatus() } : publicConfig();
 });
 ipcMain.handle('save-config', (_e, patch) => {
   patch = Object.assign({}, patch);
   for (const k of Object.keys(patch)) if (!(k in DEFAULT_CONFIG)) delete patch[k];
+  for (const k of ['webhookKey', 'ntfyToken']) if (k in patch && !String(patch[k] || '').trim()) delete patch[k]; // empty = keep saved secret (use clear-secret to remove)
   const topicChanged = patch.ntfyTopic && patch.ntfyTopic !== config.ntfyTopic;
   const serverChanged = patch.ntfyServer && patch.ntfyServer !== config.ntfyServer;
   config = Object.assign({}, config, patch);
@@ -310,12 +417,27 @@ ipcMain.handle('save-config', (_e, patch) => {
   saveConfig(); saveState();
   if (topicChanged || serverChanged) startNtfy();
   if ('layer' in patch) applyLayer();
+  if ('model' in patch || 'scale' in patch || 'expanded' in patch) applyWinSize();
+  if ('talkKey' in patch && !PREVIEW_DIR) registerTalkKey();
   if ('autostart' in patch) applyAutostart();
   send('config', publicConfig());
   buildTray();
-  return { ...config, version: APP_VERSION };
+  return { ...publicConfig(), hasNtfyToken: !!config.ntfyToken, userData: app.getPath('userData'), voiceAvail: voiceStatus() };
+});
+ipcMain.handle('clear-secret', (_e, which) => {
+  if (which === 'webhookKey' || which === 'ntfyToken') { config[which] = ''; saveConfig(); send('config', publicConfig()); }
+  return { ...publicConfig(), hasNtfyToken: !!config.ntfyToken, userData: app.getPath('userData'), voiceAvail: voiceStatus() };
 });
 ipcMain.handle('new-topic', () => newTopic());
+ipcMain.handle('list-models', () => listModels());
+ipcMain.handle('load-vrm-file', () => loadVrmFile());
+ipcMain.handle('open-models-folder', () => { fs.mkdirSync(userModelsDir(), { recursive: true }); return shell.openPath(userModelsDir()); });
+ipcMain.handle('read-model', (_e, id) => {
+  const p = modelPath(id);
+  if (!p) return { ok: false, error: 'unknown model' };
+  try { const st = fs.statSync(p); if (st.size > 300 * 1048576) return { ok: false, error: 'file too large' }; return { ok: true, bytes: fs.readFileSync(p) }; }
+  catch (e) { return { ok: false, error: String(e.message || e) }; }
+});
 ipcMain.handle('routine-prompt', () => routinePrompt());
 ipcMain.handle('copy-text', (_e, t) => { clipboard.writeText(String(t)); return true; });
 ipcMain.handle('send-message', (_e, text, opts) => sendToBot(String(text || '').slice(0, 4000), { voice: !!(opts && opts.voice) }));
@@ -361,7 +483,20 @@ ipcMain.handle('wander-step', (_e, dx) => {
   return { hitEdge, side: nx <= minX ? 'left' : (nx >= maxX ? 'right' : null) };
 });
 ipcMain.on('drag-end', () => { if (!petWin) return; const [x, y] = petWin.getPosition(); state.x = x; state.y = y; saveState(); });
-ipcMain.on('open-settings', openSettings);
+ipcMain.on('open-settings', (_e, section) => openSettings(section));
+ipcMain.handle('settings-section', () => { const s = settingsSection; settingsSection = null; return s; });
+ipcMain.handle('pet-action', (_e, what) => {
+  switch (String(what)) {
+    case 'center': centerPet(); return true;
+    case 'pin': setLayer(config.layer === 'desktop' ? 'top' : 'desktop'); return config.layer;
+    case 'autohide': config.autoHide = !config.autoHide; saveConfig(); send('config', publicConfig()); buildTray(); return config.autoHide;
+    case 'theme': config.theme = config.theme === 'light' ? 'dark' : 'light'; saveConfig(); send('config', publicConfig()); return config.theme;
+    case 'model-menu': if (petWin) modelMenu().popup({ window: petWin }); return true;
+    case 'reload': if (petWin) petWin.webContents.reload(); return true;
+    case 'hide': togglePet(false); return true;
+    default: return false;
+  }
+});
 ipcMain.on('context-menu', () => { if (petWin) Menu.buildFromTemplate(menuTemplate({ forPet: true })).popup({ window: petWin }); });
 ipcMain.on('log', (_e, ...a) => log('[pet]', ...a));
 ipcMain.on('webgl-failed', (_e, msg) => {
@@ -375,6 +510,12 @@ ipcMain.on('preview-shot', (_e, name, dataUrl) => {
   const out = path.join(PREVIEW_DIR, name + '.png'); fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, Buffer.from(dataUrl.split(',')[1], 'base64'));
   console.log('preview saved', name);
+});
+ipcMain.handle('preview-capture', async (_e, name) => {
+  if (!PREVIEW_DIR || !petWin) return false;
+  const img = await petWin.webContents.capturePage();
+  const out = path.join(PREVIEW_DIR, name + '.png'); fs.mkdirSync(path.dirname(out), { recursive: true });
+  fs.writeFileSync(out, img.toPNG()); console.log('preview captured', name); return true;
 });
 ipcMain.on('preview-done', () => { if (PREVIEW_DIR) setTimeout(() => app.quit(), 200); });
 
@@ -411,11 +552,13 @@ else {
     session.defaultSession.setPermissionRequestHandler((_wc, perm, cb, details) => cb(allow(perm, details)));
     session.defaultSession.setPermissionCheckHandler((_wc, perm) => perm === 'media' || perm === 'speaker-selection');
     loadAll();
+    if (PREVIEW_DIR && process.env.GENGHIS_PREVIEW_MODEL) { config.model = process.env.GENGHIS_PREVIEW_MODEL; if (process.env.GENGHIS_PREVIEW_EXPANDED) config.expanded = true; }
     createPetWindow();
+    startCursorFeed();
     if (PREVIEW_DIR) return;
     buildTray();
     const ok1 = globalShortcut.register(CHAT_KEY, () => { bringUp(); send('open-chat'); });
-    const ok2 = globalShortcut.register(TALK_KEY, () => { bringUp(); send('talk'); });
+    const ok2 = registerTalkKey();
     if (!ok1 || !ok2) log('hotkey registration failed', { chat: ok1, talk: ok2 });
     startNtfy();
     applyAutostart();

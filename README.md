@@ -13,7 +13,24 @@ Speech-to-text is [whisper.cpp](https://github.com/ggerganov/whisper.cpp). Spoke
 
 Plain-English setup after you have a Windows build: see [SETUP.md](SETUP.md). The routine prompt is [ROUTINE-PROMPT.txt](ROUTINE-PROMPT.txt). Settings → "Copy routine setup prompt" fills in your reply topic.
 
-## Screenshots
+## v6: VRM characters
+
+v6 adds anime VRM avatars next to the original Genghis shape.
+
+![VRM preview sheet](previews/v6-vrm-sheet.png)
+
+- **Model picker.** Settings → Models, or right-click / tray → Character. The list has Genghis, the bundled VRMs, every `.vrm` in `%APPDATA%\Genghis Pet\models\`, and "Load VRM file…" (copies the file into that folder). The choice is saved in `config.json`.
+- **Size.** About a third of the screen tall, waist-up, bottom-right above the taskbar. Use the Size slider or scroll the mouse wheel over her (0.5×–1.8×).
+- **Alive.** Auto-blink, breathing and sway, arms down at her sides (no T-pose), mood faces, and lip-sync driven by the Piper audio level (aa/oh/ih/ou).
+- **Look-at anywhere on screen.** The app polls the global cursor. From far away she follows with her eyes, closer she turns her head too, and very close she leans her neck and upper body a little. All of it is smoothed.
+- **Hover and click.** Touching her (hit test on her actual pixels) gives a small surprised mouth. One click makes her blink. A double-click still opens the type box.
+- **Buttons.** Three round buttons beside her: expand, chat, and mic on/off. Expand opens a 3×3 grid: settings, switch model, reload, move to center, light/dark, pin on top, auto-hide, hearing, close.
+- **Hair physics.** VRM spring bones (hair, braids, cloth) update every frame through `vrm.update()`.
+- **Settings.** Card-style sections with search: Models, Voice, Hearing, Connection, Behavior, System. The webhook key and ntfy token are masked and never sent back to the settings page. Leave a field empty to keep the saved value, or press Clear.
+
+![Settings](previews/v6-settings.png)
+
+## Screenshots (v5 shapes)
 
 Idle, listening, and talking:
 
@@ -33,10 +50,11 @@ More frames are in [`previews/`](previews/).
 
 ## Status
 
-This is a working v5 prototype. It has been tested:
+This is a working v6 prototype. It has been tested:
 
 - in a headless Linux / xvfb smoke test (fake mic → whisper → mock webhook → mock ntfy → Piper)
-- under Wine, including the shipped `whisper-cli.exe`, `piper.exe`, and the koffi `SetWindowPos` bind
+- in a headless xvfb render of both bundled VRMs (idle, look left/right, hover, talking, grid) and the settings pages
+- under Wine (v5), including the shipped `whisper-cli.exe`, `piper.exe`, and the koffi `SetWindowPos` bind
 
 It has **not** yet been run on a real Windows 10/11 machine. The packaged exe is unsigned, so SmartScreen may warn on first run. If you try it on real Windows, the [SETUP.md](SETUP.md) checklist is the intended path.
 
@@ -98,6 +116,10 @@ Those files are not in this repo. [config.example.json](config.example.json) sho
 - **[whisper.cpp](https://github.com/ggerganov/whisper.cpp)** (MIT), Windows build b5907, shipped under `voice/win/whisper/`. The English weights are a converted [OpenAI Whisper](https://github.com/openai/whisper) model (MIT).
 - **[Piper](https://github.com/rhasspy/piper)** (MIT), Windows build 2023.11.14-2, shipped under `voice/win/piper/`.
 - **Piper voice `en_US-ryan-medium`** (v1.0.0 config): trained on the [RyanSpeech](https://www.kaggle.com/datasets/roholazandie/ryanspeech) corpus. The official model card lists **CC BY-NC-SA 4.0** (attribution, non-commercial, share-alike). That voice is for personal and non-commercial use. Fine-tuned from the U.S. English lessac medium voice. Source: [rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices/blob/v1.0.0/en/en_US/ryan/medium/MODEL_CARD).
+- **[three-vrm](https://github.com/pixiv/three-vrm)** 3.6.1 (MIT, pixiv Inc.), vendored in `src/vendor/three-vrm` with its LICENSE.
+- **VRM sample "VRM1_Constraint_Twist_Sample"** (bundled as `vrm1-sample-pixiv.vrm`), © 2022 pixiv Inc., [VRM Public License 1.0](https://vrm.dev/licenses/1.0/): avatar use by everyone, commercial use allowed, redistribution and modification allowed, credit not required. Source: [vrm-c/vrm-specification samples](https://github.com/vrm-c/vrm-specification/tree/master/samples/VRM1_Constraint_Twist_Sample).
+- **Seed-san** (bundled as `seed-san.vrm`): Seed-san model by VirtualCast, Inc., VRM Public License 1.0, redistribution and modification allowed, **credit required** (this line). Source: [vrm-c/vrm-specification samples](https://github.com/vrm-c/vrm-specification/tree/master/samples/Seed-san).
+- **Layout ideas from [Project AIRI](https://github.com/moeru-ai/airi)** (MIT, Copyright (c) 2024-PRESENT Neko Ayaka): the floating button stack, the 3×3 control grid, and the card-style settings list. No AIRI code is copied; the layout is re-implemented here.
 - **RobotExpressive** (optional character) by Tomás Laulhé ([Quaternius](https://www.patreon.com/quaternius)), CC0 1.0, with modifications by Don McCurdy. From the three.js examples (`examples/models/gltf/RobotExpressive`).
 - **[koffi](https://koffi.dev/)** 2.9.2 (MIT), vendored in `src/vendor/koffi`, used on Windows to sink the window in desktop-only mode.
 - **[Electron](https://www.electronjs.org/)** (MIT).

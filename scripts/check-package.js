@@ -53,7 +53,7 @@ const knode = fs.readFileSync(rel('resources/app.asar.unpacked/src/vendor/koffi/
 check('koffi JS version matches native binary', knode.includes(kpkg.version), kpkg.version);
 
 // app code + every renderer import resolves
-for (const f of ['/package.json', '/src/main.js', '/src/preload.js', '/src/chat-client.js', '/src/voice.js', '/src/routine-prompt.txt', '/src/renderer/pet.html', '/src/renderer/pet.js', '/src/renderer/voice-io.js', '/src/renderer/settings.html', '/src/assets/icon.ico', '/src/assets/tray.png']) check(`asar has ${f}`, has(f));
+for (const f of ['/package.json', '/src/main.js', '/src/preload.js', '/src/chat-client.js', '/src/voice.js', '/src/routine-prompt.txt', '/src/renderer/pet.html', '/src/renderer/pet.js', '/src/renderer/voice-io.js', '/src/renderer/settings.html', '/src/assets/icon.ico', '/src/assets/tray.png', '/src/renderer/vrm-character.js', '/src/renderer/dock.js', '/src/renderer/settings.css', '/src/vendor/three-vrm/three-vrm.module.min.js', '/src/vendor/three-vrm/LICENSE', '/src/assets/vrm/models.json', '/src/assets/vrm/vrm1-sample-pixiv.vrm', '/src/assets/vrm/seed-san.vrm']) check(`asar has ${f}`, has(f));
 const petHtml = asar.extractFile(asarPath, 'src/renderer/pet.html').toString();
 const im = JSON.parse(petHtml.match(/<script type="importmap">([\s\S]*?)<\/script>/)[1]).imports;
 const resolveFrom = (base, spec) => path.posix.normalize(path.posix.join(path.posix.dirname(base), spec));

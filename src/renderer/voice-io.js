@@ -27,8 +27,13 @@ export function downsample(chunks, inRate, outRate = 16000) {
  * Start listening. Returns a controller: { stop(), cancel(), done: Promise<{wav, seconds, heardSpeech}|null>, level() }.
  * Auto-stops after `silenceMs` of quiet once speech was heard, or `maxMs` total; gives up after `noSpeechMs` with no speech.
  */
-export async function listen({ silenceMs = 1300, maxMs = 30000, noSpeechMs = 7000, onLevel } = {}) {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+export async function listen({ silenceMs = 1300, maxMs = 30000, noSpeechMs = 7000, onLevel, deviceId = '', sensitivity = 1 } = {}) {
+  const audio = { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+  if (deviceId) audio.deviceId = { exact: deviceId };
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio }); }
+  catch (e) { if (!deviceId) throw e; delete audio.deviceId; stream = await navigator.mediaDevices.getUserMedia({ audio }); } // picked mic unplugged: use default
+  const sens = Math.min(2, Math.max(0.5, Number(sensitivity) || 1));
   const ctx = new AudioContext();
   if (ctx.state === 'suspended') await ctx.resume();
   const src = ctx.createMediaStreamSource(stream);
@@ -53,7 +58,7 @@ export async function listen({ silenceMs = 1300, maxMs = 30000, noSpeechMs = 700
     const t = performance.now() - t0;
     // 0.35-0.8 s calibrates room noise (skips the start chime); capped so a talker who starts right away isn't treated as noise
     if (!heard && t > 350 && t < 800) noise = Math.min(0.02, Math.max(noise, rms * 0.9));
-    const thr = Math.max(0.012, noise * 2.6);
+    const thr = Math.max(0.012, noise * 2.6) / sens;
     if (rms > thr) { if (t > 400) heard = true; lastLoud = t; }
     if (heard && t - lastLoud > silenceMs) finish(true);
     else if (!heard && t > noSpeechMs) finish(true); // still send: quiet talkers; whisper returns '' if nothing

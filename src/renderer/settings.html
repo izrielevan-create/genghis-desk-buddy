@@ -4,108 +4,127 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'">
 <title>Genghis Pet - Settings</title>
-<style>
-  body { font-family: "Segoe UI", system-ui, sans-serif; margin: 0; padding: 18px 22px; color: #1d1d22; background: #fafafb; font-size: 14px; }
-  h1 { font-size: 18px; margin: 0 0 4px; color: #ff3b4e; }
-  .sub { color: #666; margin-bottom: 14px; font-size: 12px; }
-  fieldset { border: 1px solid #e3e3e8; border-radius: 10px; margin: 0 0 14px; padding: 10px 14px 12px; background: #fff; }
-  legend { font-weight: 600; padding: 0 6px; }
-  label { display: block; margin: 8px 0 3px; font-weight: 600; font-size: 13px; }
-  .hint { color: #777; font-size: 12px; margin-top: 3px; }
-  input[type=text], input[type=password], input[type=number], select { width: 100%; box-sizing: border-box; padding: 7px 9px; border: 1px solid #ccc; border-radius: 7px; font: inherit; }
-  .row { display: flex; gap: 8px; align-items: center; }
-  .row input { flex: 1; }
-  button { padding: 7px 12px; border-radius: 7px; border: 1px solid #ccc; background: #fff; cursor: pointer; font: inherit; }
-  button.primary { background: #ff3b4e; color: #fff; border-color: #ff3b4e; font-weight: 600; }
-  .check { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-weight: 500; }
-  #status { margin-top: 8px; min-height: 18px; font-size: 13px; }
-  .ok { color: #137a35; } .bad { color: #b0142a; }
-.swatches { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
-  .swatch { width: 30px; height: 30px; border-radius: 50%; border: 2px solid rgba(0,0,0,0.12); cursor: pointer; padding: 0; box-shadow: inset 0 -4px 6px rgba(0,0,0,0.18), inset 0 3px 4px rgba(255,255,255,0.35); }
-  .swatch:hover { transform: scale(1.08); }
-  .swatch.sel { outline: 3px solid #1d1d22; outline-offset: 2px; }
-  .footer { display: flex; gap: 8px; justify-content: flex-end; }
-</style>
+<link rel="stylesheet" href="settings.css">
 </head>
 <body>
-  <h1>Genghis Pet</h1>
-  <div class="sub" id="ver"></div>
+  <header>
+    <button id="back" class="iconbtn hidden" title="Back" aria-label="Back"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button>
+    <div class="titles"><h1 id="pageTitle">Settings</h1><div class="sub" id="ver"></div></div>
+  </header>
 
-  <fieldset>
-    <legend>1. Connect to Grok Bot</legend>
-    <div class="hint">Ask Genghis in the Grok Bot app to create the <b>genghis-pet-chat</b> webhook routine (use the button below to copy the setup prompt). Then open that routine in the Grok Bot desktop app and copy its fields here. Never paste the key into any chat.</div>
-    <label for="webhookUrl">Webhook URL ("POST to" field)</label>
-    <input type="text" id="webhookUrl" placeholder="https://…">
-    <label for="webhookKey">Webhook key ("key" field)</label>
-    <div class="row"><input type="password" id="webhookKey" placeholder="paste the key only, not the word Bearer"><button id="showKey">Show</button></div>
-    <div class="hint">Sent as the header <code>Authorization: Bearer &lt;key&gt;</code>.</div>
-  </fieldset>
+  <!-- home: AIRI-style card list (layout pattern from Project AIRI, MIT) -->
+  <section id="home" class="page">
+    <div class="search"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="search" type="text" placeholder="Search settings" autocomplete="off"></div>
+    <div id="cards" class="cards"></div>
+  </section>
 
-  <fieldset>
-    <legend>2. Private reply channel (ntfy)</legend>
-    <label for="ntfyTopic">Reply topic (works like a password, keep it private)</label>
-    <div class="row"><input type="text" id="ntfyTopic"><button id="newTopic">New</button></div>
-    <label for="ntfyServer">ntfy server</label>
-    <input type="text" id="ntfyServer">
-    <label for="ntfyToken">ntfy access token (optional)</label>
-    <div class="row"><input type="password" id="ntfyToken" placeholder="tk_… (only if replies stop arriving)"><button id="showTok">Show</button></div>
-    <div class="hint">ntfy.sh allows about 250 replies a day per internet address, and Grok Bot's servers share addresses. If replies stop arriving, make a free account at ntfy.sh → Account → Access tokens, paste it here, Save, and re-copy the setup prompt.</div>
-    <div class="hint">The topic is sent to Grok Bot with every message, so the routine always knows where to reply.</div>
-    <div style="margin-top:10px" class="row"><button id="copyPrompt">Copy routine setup prompt</button><span class="hint">Paste it into Genghis's chat in the Grok Bot app.</span></div>
-  </fieldset>
-
-  <fieldset>
-    <legend>3. Voice</legend>
-    <div class="hint" style="margin-top:0">Talk: press <b>Ctrl+Alt+V</b> (or the 🎤 in the chat box, or right-click him → Talk), speak, then pause. He stops listening by himself after a short silence. Your words become text on this PC (offline), go to your real Genghis in Grok Bot, and his answer is spoken back.</div>
-    <label class="check"><input type="checkbox" id="voice"> Speak replies out loud</label>
-    <label for="voiceEngine">Voice</label>
-    <select id="voiceEngine">
-      <option value="natural">Natural voice (built in, offline) - recommended</option>
-      <option value="windows">Windows voices</option>
-    </select>
-    <div id="winVoiceRow" style="display:none"><label for="voiceName">Windows voice</label>
-    <select id="voiceName"><option value="">Automatic (prefers an English male voice)</option></select></div>
-    <label for="voiceRate">Speaking speed</label>
-    <select id="voiceRate"><option value="0.9">Slower</option><option value="1">Normal</option><option value="1.12">A bit faster</option><option value="1.25">Faster</option></select>
-    <label class="check"><input type="checkbox" id="listenAfterReply"> Keep listening after he answers (hands-free back-and-forth)</label>
-    <div class="row" style="margin-top:8px"><button id="testVoice">Test his voice</button><button id="testMic">Test my mic</button><span class="hint" id="voiceInfo"></span></div>
-  </fieldset>
-
-  <fieldset>
-    <legend>4. Behavior</legend>
-    <label class="check"><input type="checkbox" id="autostart"> Start Genghis when Windows starts</label>
-    <label class="check"><input type="checkbox" id="wander"> Wander along the bottom of the screen</label>
-    <label for="layer">Where he sits</label>
-    <select id="layer">
-      <option value="top">Stay on top of windows (default)</option>
-      <option value="desktop">Desktop only (behind windows)</option>
-    </select>
-    <div class="hint">Desktop only: he lives on your wallpaper and other windows cover him. Clicking him or opening chat (Ctrl+Alt+Space) brings him up for a moment, then he slips back behind.</div>
-    <label for="sleepAfterMin">Nap after this many idle minutes</label>
-    <input type="number" id="sleepAfterMin" min="1" max="240">
-    <label for="shape">Shape (Grok Bot family)</label>
-    <select id="shape">
-      <option value="teardrop">Teardrop (icon, default)</option><option value="blob">Blob</option><option value="pebble">Pebble</option>
-      <option value="squircle">Squircle</option><option value="tablet">Tablet</option><option value="wedge">Wedge</option>
-      <option value="hex">Hex</option><option value="cloud">Cloud</option><option value="clover">Clover</option>
-    </select>
-    <div id="colorBlock">
+  <section id="p-models" class="page hidden" data-title="Models">
+    <div class="group">
+      <label for="model">Character</label>
+      <select id="model"></select>
+      <div class="hint" id="modelInfo"></div>
+      <div class="row gap"><button id="loadVrm">Load VRM file…</button><button id="openModels">Open models folder</button></div>
+      <div class="hint">Drop any <b>.vrm</b> into the models folder and it shows up here and in the right-click menu → Character.</div>
+    </div>
+    <div class="group">
+      <label for="scale">Size <span class="val" id="scaleVal"></span></label>
+      <input type="range" id="scale" min="0.5" max="1.8" step="0.05">
+      <div class="hint">Tip: scroll the mouse wheel over the character to resize.</div>
+    </div>
+    <div class="group" id="blobLook">
+      <label for="shape">Genghis shape</label>
+      <select id="shape">
+        <option value="teardrop">Teardrop (icon, default)</option><option value="blob">Blob</option><option value="pebble">Pebble</option>
+        <option value="squircle">Squircle</option><option value="tablet">Tablet</option><option value="wedge">Wedge</option>
+        <option value="hex">Hex</option><option value="cloud">Cloud</option><option value="clover">Clover</option>
+      </select>
       <label>Color <span class="hint" id="colorName"></span></label>
       <div id="swatches" class="swatches"></div>
-      <div class="row" style="margin-top:8px"><span class="hint" style="white-space:nowrap">Custom:</span><input type="color" id="color" style="width:60px;height:34px;padding:2px;flex:0 0 auto"><input type="text" id="colorHex" maxlength="7" style="max-width:110px"></div>
+      <div class="row gap"><span class="hint">Custom:</span><input type="color" id="color"><input type="text" id="colorHex" maxlength="7" style="max-width:110px"></div>
     </div>
-    <label for="model">Character type</label>
-    <select id="model"><option value="blob">Genghis (3D Grok Bot shape)</option><option value="robot">Robot (RobotExpressive, CC0)</option><option value="custom">Custom .glb file…</option></select>
-    <input type="text" id="customGlb" placeholder="C:\path\to\model.glb" style="margin-top:6px; display:none">
-    <label for="scale">Size</label>
-    <input type="number" id="scale" min="0.5" max="1.4" step="0.05">
-  </fieldset>
+  </section>
 
-  <div class="footer">
-    <button id="test">Save + send test message</button>
-    <button class="primary" id="save">Save</button>
-  </div>
-  <div id="status"></div>
+  <section id="p-voice" class="page hidden" data-title="Voice">
+    <div class="group">
+      <label class="check"><input type="checkbox" id="voice"> Speak replies out loud</label>
+      <label for="voiceEngine">Voice</label>
+      <select id="voiceEngine">
+        <option value="natural">Natural voice (built in, offline) - recommended</option>
+        <option value="windows">Windows voices</option>
+      </select>
+      <div id="winVoiceRow" style="display:none"><label for="voiceName">Windows voice</label>
+      <select id="voiceName"><option value="">Automatic (prefers an English male voice)</option></select></div>
+      <label for="voiceRate">Speaking speed</label>
+      <select id="voiceRate"><option value="0.9">Slower</option><option value="1">Normal</option><option value="1.12">A bit faster</option><option value="1.25">Faster</option></select>
+      <div class="row gap"><button id="testVoice">Test the voice</button><span class="hint" id="voiceInfo"></span></div>
+      <div class="hint">Lip-sync follows the natural voice's loudness. A Grok voice option can slot in here later.</div>
+    </div>
+  </section>
+
+  <section id="p-hearing" class="page hidden" data-title="Hearing">
+    <div class="group">
+      <label for="micDevice">Microphone</label>
+      <select id="micDevice"><option value="">Windows default</option></select>
+      <label for="micSensitivity">Sensitivity <span class="val" id="sensVal"></span></label>
+      <input type="range" id="micSensitivity" min="0.5" max="2" step="0.1">
+      <label for="talkKey">Push-to-talk shortcut</label>
+      <select id="talkKey">
+        <option value="Control+Alt+V">Ctrl+Alt+V (default)</option><option value="Control+Alt+T">Ctrl+Alt+T</option><option value="Control+Shift+Space">Ctrl+Shift+Space</option>
+        <option value="Alt+`">Alt+`</option><option value="F9">F9</option><option value="F10">F10</option>
+      </select>
+      <label class="check"><input type="checkbox" id="listenAfterReply"> Keep listening after an answer (hands-free back-and-forth)</label>
+      <div class="row gap"><button id="testMic">Test my mic</button></div>
+      <div class="hint">Speech becomes text on this PC (whisper.cpp, offline). Only the text goes to your Grok Bot routine.</div>
+    </div>
+  </section>
+
+  <section id="p-connection" class="page hidden" data-title="Connection">
+    <div class="group">
+      <div class="hint">Ask Genghis in the Grok Bot app to create the <b>genghis-pet-chat</b> webhook routine (copy the setup prompt below), then copy the routine's fields here.</div>
+      <label for="webhookUrl">Webhook URL ("POST to")</label>
+      <input type="text" id="webhookUrl" placeholder="https://…" spellcheck="false">
+      <label for="webhookKey">Webhook key</label>
+      <div class="row gap"><input type="password" id="webhookKey" autocomplete="off" spellcheck="false"><button id="clearKey">Clear</button></div>
+      <div class="hint" id="keyState">Never shown here. Paste a new key to replace it; leave empty to keep the saved one.</div>
+    </div>
+    <div class="group">
+      <label for="ntfyTopic">Reply topic (works like a password)</label>
+      <div class="row gap"><input type="text" id="ntfyTopic" spellcheck="false"><button id="newTopic">New</button></div>
+      <label for="ntfyServer">ntfy server</label>
+      <input type="text" id="ntfyServer" spellcheck="false">
+      <label for="ntfyToken">ntfy access token (optional)</label>
+      <div class="row gap"><input type="password" id="ntfyToken" autocomplete="off" spellcheck="false"><button id="clearTok">Clear</button></div>
+      <div class="hint" id="tokState">Only needed if replies stop arriving (ntfy.sh allows about 250 a day per internet address).</div>
+      <div class="row gap"><button id="copyPrompt">Copy routine setup prompt</button><button id="test">Save + send test message</button></div>
+    </div>
+  </section>
+
+  <section id="p-behavior" class="page hidden" data-title="Behavior">
+    <div class="group">
+      <label for="followStrength">Cursor follow <span class="val" id="followVal"></span></label>
+      <input type="range" id="followStrength" min="0" max="1" step="0.05">
+      <div class="hint">Far away: eyes only. Closer: the head turns. Very close: she leans in a little.</div>
+      <label class="check"><input type="checkbox" id="hoverReact"> Small surprised "oh" when the cursor touches her</label>
+      <label class="check"><input type="checkbox" id="clickBlink"> Click = blink (double-click still opens the chat box)</label>
+      <label class="check"><input type="checkbox" id="autoHide"> Auto-hide: fade out unless the cursor is near</label>
+      <label class="check"><input type="checkbox" id="wander"> Wander along the bottom of the screen (Genghis blob only)</label>
+      <label for="sleepAfterMin">Nap after this many idle minutes</label>
+      <input type="number" id="sleepAfterMin" min="1" max="240">
+    </div>
+  </section>
+
+  <section id="p-system" class="page hidden" data-title="System">
+    <div class="group">
+      <label class="check"><input type="checkbox" id="autostart"> Start with Windows</label>
+      <label for="layer">Where it sits</label>
+      <select id="layer"><option value="top">Always on top (pinned)</option><option value="desktop">Desktop only (behind windows)</option></select>
+      <label for="theme">Theme</label>
+      <select id="theme"><option value="dark">Dark</option><option value="light">Light</option></select>
+      <div class="hint" id="folder"></div>
+    </div>
+  </section>
+
+  <footer><div id="status"></div><button class="primary" id="save">Save</button></footer>
   <script src="settings.js"></script>
 </body>
 </html>

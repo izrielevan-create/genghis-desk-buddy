@@ -1,9 +1,15 @@
 const { contextBridge, ipcRenderer } = require('electron');
-const ON = ['reply', 'open-chat', 'talk', 'config', 'ntfy-status', 'do'];
+const ON = ['reply', 'open-chat', 'talk', 'config', 'ntfy-status', 'do', 'cursor', 'section'];
 contextBridge.exposeInMainWorld('pet', {
   getConfig: () => ipcRenderer.invoke('get-config'),
   saveConfig: (patch) => ipcRenderer.invoke('save-config', patch),
   newTopic: () => ipcRenderer.invoke('new-topic'),
+  listModels: () => ipcRenderer.invoke('list-models'),
+  clearSecret: (which) => ipcRenderer.invoke('clear-secret', String(which)),
+  readModel: (id) => ipcRenderer.invoke('read-model', String(id)),
+  loadVrmFile: () => ipcRenderer.invoke('load-vrm-file'),
+  openModelsFolder: () => ipcRenderer.invoke('open-models-folder'),
+  previewCapture: (name) => ipcRenderer.invoke('preview-capture', String(name)),
   routinePrompt: () => ipcRenderer.invoke('routine-prompt'),
   copy: (t) => ipcRenderer.invoke('copy-text', t),
   sendMessage: (t, opts) => ipcRenderer.invoke('send-message', t, opts || {}),
@@ -18,7 +24,9 @@ contextBridge.exposeInMainWorld('pet', {
   moveBy: (dx, dy) => ipcRenderer.invoke('move-by', dx, dy),
   wanderStep: (dx) => ipcRenderer.invoke('wander-step', dx),
   dragEnd: () => ipcRenderer.send('drag-end'),
-  openSettings: () => ipcRenderer.send('open-settings'),
+  openSettings: (section) => ipcRenderer.send('open-settings', section ? String(section) : undefined),
+  settingsSection: () => ipcRenderer.invoke('settings-section'),
+  petAction: (what) => ipcRenderer.invoke('pet-action', String(what)),
   contextMenu: () => ipcRenderer.send('context-menu'),
   webglFailed: (msg) => ipcRenderer.send('webgl-failed', String(msg)),
   log: (...a) => ipcRenderer.send('log', ...a),

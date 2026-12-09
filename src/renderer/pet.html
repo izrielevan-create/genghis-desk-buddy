@@ -2,10 +2,10 @@
 <html>
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-VvpCGEMpU6MBAIOonWYyhof/UJai+6vuJ8qCsf05wo4='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' file: data: blob:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-gXHgab5WGJEh7Vnaev1NlZEKwB5G0tkbpegFIdwNNLo='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' file: data: blob:">
 <title>Genghis</title>
 <link rel="stylesheet" href="pet.css">
-<script type="importmap">{ "imports": { "three": "../vendor/three/lib/three.module.js", "three/addons/": "../vendor/three/examples/jsm/" } }</script>
+<script type="importmap">{ "imports": { "three": "../vendor/three/lib/three.module.js", "three/addons/": "../vendor/three/examples/jsm/", "@pixiv/three-vrm": "../vendor/three-vrm/three-vrm.module.min.js" } }</script>
 </head>
 <body>
   <div id="bubble" class="hidden"><div id="bubbleText"></div><div class="tail"></div></div>
@@ -15,6 +15,8 @@
   </div>
   <div id="zzz"></div>
   <canvas id="stage"></canvas>
+  <div id="grid"></div>
+  <div id="dock"></div>
   <script type="module" src="pet.js"></script>
 </body>
 </html>
