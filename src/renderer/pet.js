@@ -705,13 +705,21 @@ async function runPreviewLayered() {
   ch.setGaze({ yaw: 30, pitch: -6, headW: 0.8, bodyW: 0.5 }); stepN(30); grab('layered-look-right');
   ch.setGaze({ yaw: -30, pitch: 4, headW: 0.8, bodyW: 0.5 }); stepN(30); grab('layered-look-left');
   ch.setGaze({ yaw: 0, pitch: 0, headW: 0, bodyW: 0 }); stepN(30);
-  // yawn
-  ch.state.nextBlink = 99; ch.yawn();
-  await seq('yawn', Math.round(5.2 * FPS));
-  ch.setSpeech(null); stepN(24);
-  // sway/idle clip (hair + cloak + breathing), 4 s
-  ch.state.nextBlink = 1.2; ch.glanceAway();
-  await seq('idle', 5 * FPS);
+  // yawn: rise, hold, lower; rendered as a 6 s seamless loop (periodic idle + the yawn fired at 0.75 s, warmed up so springs are periodic)
+  ch.setLoop(6); ch.state.nextBlink = 99; ch.state.nextIdle = 1e9;
+  const yawnCycle = (i) => { if (i === 18) ch.yawn(); };
+  stepN(144 * 2, (i) => yawnCycle(i % 144));
+  await seq('yawn', 144, yawnCycle);
+  ch.setLoop(0); ch.setSpeech(null); stepN(24);
+  // sway/idle clip: loop mode snaps every idle frequency to a whole number of cycles per 6 s, so the last frame flows straight into the first
+  const LOOP_T = 6; ch.setLoop(LOOP_T); ch.state.nextBlink = 99; ch.state.nextIdle = 1e9;
+  stepN(Math.round(LOOP_T * 3 * FPS));                       // warm-up so hair springs reach the periodic steady state
+  await seq('idle', LOOP_T * FPS, (i) => {
+    if (i === 10) ch.glanceAway();
+    if (i === 84) { ch.state.nextBlink = 0.001; ch.state.doubleBlink = false; }
+    if (i === 90) ch.state.nextBlink = 99;
+  });
+  ch.setLoop(0);
   // talk test from a real audio file (Piper test line), same level->mouth path as the app
   const wavBytes = await api.previewWav();
   if (wavBytes) {

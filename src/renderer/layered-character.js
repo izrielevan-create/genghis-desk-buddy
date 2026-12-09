@@ -19,8 +19,8 @@ export async function createLayered(rig, images) {
     const bmp = await createImageBitmap(blob, { imageOrientation: 'flipY', premultiplyAlpha: 'none' });
     const t = new THREE.Texture(bmp); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = true;
     t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.needsUpdate = true; tex.push(t);
-    const segX = L.name === 'base' ? 34 : L.kind === 'hair' ? 3 : L.kind === 'arm' ? 8 : 5;
-    const segY = L.name === 'base' ? 28 : L.kind === 'hair' ? 16 : L.kind === 'arm' ? 16 : 3;
+    const segX = L.name === 'base' ? 34 : L.kind === 'hair' ? 3 : L.kind === 'arm' ? 8 : L.kind === 'eye' ? 18 : 5;
+    const segY = L.name === 'base' ? 28 : L.kind === 'hair' ? 16 : L.kind === 'arm' ? 16 : L.kind === 'eye' ? 12 : 3;
     const geo = new THREE.BufferGeometry();
     const nv = (segX + 1) * (segY + 1);
     const pos = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), rest = new Float32Array(nv * 2);
@@ -39,15 +39,15 @@ export async function createLayered(rig, images) {
     layers[L.name] = { L, mesh, mat, pos, rest, nv, a: 1, off: [0, 0], rot: 0, pivot: L.pivot || [L.x + L.w / 2, L.y + L.h / 2] };
   }
   const get = (n) => layers[n];
-  const mouthNames = ['mouthSlight', 'mouthAa', 'mouthOh', 'mouthEe'];
-  const mouthA = { mouthSlight: 0, mouthAa: 0, mouthOh: 0, mouthEe: 0 };
+  const mouthNames = ['mouthSlight', 'mouthAa', 'mouthOh', 'mouthEe', 'mouthYawn'];
+  const mouthA = { mouthSlight: 0, mouthAa: 0, mouthOh: 0, mouthEe: 0, mouthYawn: 0 };
 
   // ---- state ----
   const st = {
     t: 0, mode: 'idle', gaze: { yaw: 0, pitch: 0, headW: 0, bodyW: 0 }, gx: 0, gy: 0, hover: 0, hoverT: 0,
     blink: 0, blinkT: -1, blinkDur: 0.14, nextBlink: rnd(1.5, 4), doubleBlink: false,
     speechIn: null, tone: 0.5, env: 0, mouthState: 0, mouthShape: 'mouthSlight', shapeSince: 0, lastEnv: 0, emph: 0, openHold: 0,
-    yawnP: 0, yawnT: -1, YAWN: 3.8, glance: 0, glanceT: -1, glanceDir: 1, smile: 0, smileT: -1, breathBoost: 0, boostT: -1,
+    yawnP: 0, yawnT: -1, yawnTarget: 0, yawnRaw: 0, loopT: 0, glance: 0, glanceT: -1, glanceDir: 1, smile: 0, smileT: -1, breathBoost: 0, boostT: -1,
     nextIdle: rnd(18, 32), moodBrow: { dy: 0, rot: 0, dyL: 0, dyR: 0 }, headDx: 0, headDy: 0, headRot: 0, swayX: 0, tilt: 0,
     sleep: 0, eyeX: 0, eyeY: 0, hairSpring: {}, prevRoot: {}, forced: null,
   };
@@ -69,10 +69,10 @@ export async function createLayered(rig, images) {
       dx += wh * ((c * rx - s * ry) - rx + D.headDx); dy += wh * ((s * rx + c * ry) - ry + D.headDy);
     }
     const cw = sstep(470, 900, y) * sstep(70, 260, Math.abs(x - 920));
-    dx += (Math.sin(D.t * 1.3 + y / 110 + x / 190) * 2.6 + Math.sin(D.t * 0.7 + y / 70) * 1.1) * cw;
-    dy += Math.sin(D.t * 0.9 + x / 150) * 0.9 * cw;
+    dx += (Math.sin(D.t * F(1.3) + y / 110 + x / 190) * 2.6 + Math.sin(D.t * F(0.7) + y / 70) * 1.1) * cw;
+    dy += Math.sin(D.t * F(0.9) + x / 150) * 0.9 * cw;
     const sg = Math.exp(-((((x - 920) / 175) ** 2) + (((y - 430) / 62) ** 2)));
-    dx += Math.sin(D.t * 1.6 + x / 60) * 1.2 * sg; dy += Math.sin(D.t * 1.1 + x / 80 + 1) * 0.9 * sg;
+    dx += Math.sin(D.t * F(1.6) + x / 60) * 1.2 * sg; dy += Math.sin(D.t * F(1.1) + x / 80 + 1) * 0.9 * sg;
     out[0] = dx; out[1] = dy;
   }
   const tmp = [0, 0];
@@ -80,17 +80,25 @@ export async function createLayered(rig, images) {
 
   function setBlink(dur = 0.14) { if (st.blinkT < 0) { st.blinkT = 0; st.blinkDur = dur; } }
 
+  const YAWN_UP = 1.15, YAWN_HOLD = 1.5, YAWN_DOWN = 1.25;
+  const abortYawn = () => { if (st.yawnT >= 0 && st.yawnT < YAWN_UP + YAWN_HOLD) st.yawnT = YAWN_UP + YAWN_HOLD; };   // never a hard reset: just start lowering now
+  const smoother = (x) => x * x * x * (x * (6 * x - 15) + 10);
+  const TAU = Math.PI * 2;
+  // loop mode (used only to render a seamlessly looping GIF): snap every angular frequency to a whole number of cycles per loop
+  const F = (w) => st.loopT ? TAU * Math.max(1, Math.round(w * st.loopT / TAU)) / st.loopT : w;
+
   const api = {
     kind: 'vrm', layered: true, root,
     meta: { name: 'Genghis (2D layered)', title: 'Genghis (2D layered)', metaVersion: 'layers' },
     hitMeshes: [], frame: { top: 0.81, headY: 0.64, hipsY: 0.12, chestY: 0.36, height: 0.86 },
-    play(mode) { st.mode = mode; if (mode !== 'idle') { st.yawnT = -1; } },
+    play(mode) { st.mode = mode; if (mode !== 'idle') abortYawn(); },
+    setLoop(T) { st.loopT = T || 0; },
     setEyes() {}, lookAt() {}, burst() {},
     setGaze(g) { st.gaze = g; },
     setHover(h) { st.hoverT = h ? 1 : 0; },
     setSpeech(level, tone) { st.speechIn = level == null ? null : level; if (tone != null) st.tone = tone; },
     blink(dur) { setBlink(dur || 0.18); },
-    yawn() { if (st.yawnT < 0) { st.yawnT = 0; } },
+    yawn() { if (st.yawnT < 0 && st.yawnRaw < 0.001) st.yawnT = 0; },
     glanceAway() { st.glanceT = 0; st.glanceDir = Math.random() < 0.5 ? -1 : 1; },
     smileNow() { st.smileT = 0; },
     stretch() { st.boostT = 0; },
@@ -112,7 +120,8 @@ export async function createLayered(rig, images) {
     st.gx = damp(st.gx, tgx, 7, dt); st.gy = damp(st.gy, tgy, 7, dt);
     // ----- idle scheduler -----
     const busy = talking || st.mode !== 'idle' || st.hoverT > 0.5;
-    if (!busy && st.yawnT < 0 && st.glanceT < 0 && st.smileT < 0 && st.boostT < 0) {
+    if (busy) abortYawn();
+    if (!busy && st.yawnT < 0 && st.yawnRaw < 0.001 && st.glanceT < 0 && st.smileT < 0 && st.boostT < 0) {
       st.nextIdle -= dt;
       if (st.nextIdle <= 0 || st.forced) {
         const pick = st.forced || (() => { const r = Math.random(); return r < 0.3 ? 'yawn' : r < 0.62 ? 'glance' : r < 0.82 ? 'smile' : 'stretch'; })();
@@ -121,20 +130,17 @@ export async function createLayered(rig, images) {
       }
     } else if (busy) { st.nextIdle = Math.max(st.nextIdle, 10); }
     // ----- idle action timelines -----
-    let yawnP = 0;
-    if (st.yawnT >= 0) {
-      st.yawnT += dt; const T = st.yawnT, U = 0.75, Hh = 2.0, Dn = 0.85;
-      yawnP = T < U ? sstep(0, U, T) : T < U + Hh ? 1 : 1 - sstep(U + Hh, U + Hh + Dn, T);
-      if (T > U + Hh + Dn) { st.yawnT = -1; yawnP = 0; }
-    }
-    st.yawnP = damp(st.yawnP, yawnP, 30, dt);
+    if (st.yawnT >= 0) { st.yawnT += dt; st.yawnTarget = st.yawnT < YAWN_UP + YAWN_HOLD ? 1 : 0; if (st.yawnT > YAWN_UP + YAWN_HOLD + YAWN_DOWN + 0.3) st.yawnT = -1; }
+    else st.yawnTarget = 0;
+    { const rate = st.yawnTarget > st.yawnRaw ? 1 / YAWN_UP : 1 / YAWN_DOWN; st.yawnRaw += clamp(st.yawnTarget - st.yawnRaw, -dt * rate, dt * rate); }
+    const yr = st.yawnRaw; st.yawnP = smoother(yr);                      // eased 0..1 motion; yr is the linear stage clock
     let smile = 0; if (st.smileT >= 0) { st.smileT += dt; smile = sstep(0, 0.5, st.smileT) * (1 - sstep(2.4, 3.2, st.smileT)); if (st.smileT > 3.2) st.smileT = -1; }
     st.smile = damp(st.smile, smile, 12, dt);
     let boost = 0; if (st.boostT >= 0) { st.boostT += dt; boost = Math.sin(Math.PI * clamp(st.boostT / 2.6, 0, 1)); if (st.boostT > 2.6) st.boostT = -1; }
     st.breathBoost = damp(st.breathBoost, boost, 8, dt);
     // ----- blink -----
     if (st.blinkT >= 0) { st.blinkT += dt; const p = st.blinkT / st.blinkDur; st.blink = p >= 1 ? 0 : Math.sin(Math.PI * p); if (p >= 1) { st.blinkT = -1; if (st.doubleBlink) { st.doubleBlink = false; st.nextBlink = 0.05; } } }
-    else { st.blink = 0; st.nextBlink -= dt; if (st.nextBlink <= 0 && st.yawnP < 0.2) { setBlink(0.13 + Math.random() * 0.05); st.doubleBlink = Math.random() < 0.16; st.nextBlink = rnd(2.2, 5.8); } }
+    else { st.blink = 0; st.nextBlink -= dt; if (st.nextBlink <= 0 && yr < 0.05) { setBlink(0.13 + Math.random() * 0.05); st.doubleBlink = Math.random() < 0.16; st.nextBlink = rnd(2.2, 5.8); } }
     const sleep = st.mode === 'sleep' ? 1 : 0; st.sleep = damp(st.sleep, sleep, 4, dt);
     // ----- speech -> mouth (PNGtuber with smoothing + hysteresis) -----
     const lvl = talking ? clamp(st.speechIn, 0, 1) : 0;
@@ -149,8 +155,9 @@ export async function createLayered(rig, images) {
     } else { st.mouthState = 0; }
     st.emph = Math.max(0, st.emph - dt * 3.2);
     let want = null;
-    if (st.hover > 0.5 && !talking) want = 'mouthOh';
-    else if (st.smile > 0.5 && !talking && st.yawnP < 0.1) want = 'mouthEe';
+    if (yr > 0.34 && !talking) want = yr > 0.72 ? 'mouthYawn' : yr > 0.52 ? 'mouthAa' : 'mouthSlight';
+    else if (st.hover > 0.5 && !talking) want = 'mouthOh';
+    else if (st.smile > 0.5 && !talking && yr < 0.05) want = 'mouthEe';
     else if (st.mouthState === 1) want = 'mouthSlight';
     else if (st.mouthState === 2) {
       st.shapeSince += dt;
@@ -170,21 +177,24 @@ export async function createLayered(rig, images) {
     const m = st.mode;
     if (m === 'happy' || m === 'done' || m === 'dance') { bDy = -3; } else if (m === 'error' || m === 'sad') { bDy = -1; bRot = 0.16; bL = -1; bR = -1; }
     else if (m === 'thinking') { bL = -4; bR = 2; } else if (m === 'listening') { bDy = -3.5; }
-    bDy += -4.5 * st.hover - 5 * st.emph - 2 * st.smile;
+    bDy += -4.5 * st.hover - 5 * st.emph - 2 * st.smile - 3.5 * sstep(0.3, 0.7, yr);
     const mb = st.moodBrow; mb.dy = damp(mb.dy, bDy, 14, dt); mb.rot = damp(mb.rot, bRot, 8, dt); mb.dyL = damp(mb.dyL, bL, 8, dt); mb.dyR = damp(mb.dyR, bR, 8, dt);
+    // eyelids: s = 1 open .. 0 closed (blink, yawn squint, sleep); the open-eye patch is squashed toward the lid line, closed-lid sprite crossfades in between 0.45 and 0.15
+    const sYawn = 1 - 0.62 * sstep(0.28, 0.55, yr) - 0.38 * sstep(0.55, 0.8, yr);
+    st.sEye = Math.min(sYawn, 1 - clamp(st.blink, 0, 1), 1 - st.sleep);
     // ----- body / head -----
-    const breathRate = 1.55, breath = Math.sin(t * breathRate) * (1 + st.breathBoost * 1.8) + Math.sin(t * 0.5) * 0.15;
+    const breathRate = 1.55, breath = Math.sin(t * F(breathRate)) * (1 + st.breathBoost * 1.8) + Math.sin(t * F(0.5)) * 0.15;
     D.breath = breath;
     D.shr = st.breathBoost * 1.0 * (0.5 + 0.5 * Math.sin(Math.PI * clamp(st.boostT / 2.6, 0, 1))) + st.yawnP * 0.5;
-    const idleSway = Math.sin(t * 0.42) * 3.2 + Math.sin(t * 0.19 + 1.3) * 2.2;   // weight shift
+    const idleSway = Math.sin(t * F(0.42)) * 3.2 + Math.sin(t * F(0.19) + 1.3) * 2.2;   // weight shift
     const gB = st.gaze.bodyW || 0, gH = st.gaze.headW || 0;
     D.swayX = idleSway + st.gx * gB * 6 + (st.sleep ? 0 : 0);
-    D.tilt = Math.sin(t * 0.23 + 0.7) * 0.006 + st.gx * gB * 0.004;
-    const talkBob = st.env * (1.6 + Math.sin(t * 7.1) * 0.8) + st.emph * 3;
-    const idleHeadRot = Math.sin(t * 0.37) * 0.018 + Math.sin(t * 0.91 + 2) * 0.006;
-    st.headRotT = idleHeadRot + st.gx * gH * 0.03 - st.yawnP * 0.05 + (talking ? Math.sin(t * 3.3) * 0.012 * st.env : 0) + st.sleep * 0.07 + (st.glanceT >= 0 ? -st.glanceDir * 0.02 * Math.sin(Math.PI * clamp(st.glanceT / 2, 0, 1)) : 0);
-    st.headDxT = st.gx * gH * 8 + Math.sin(t * 0.37 + 1) * 1.2;
-    st.headDyT = talkBob + st.gy * gH * -3 - st.yawnP * 4 + st.sleep * 9 + Math.sin(t * breathRate) * 0.6 + st.hover * -2;
+    D.tilt = Math.sin(t * F(0.23) + 0.7) * 0.006 + st.gx * gB * 0.004;
+    const talkBob = st.env * (1.6 + Math.sin(t * F(7.1)) * 0.8) + st.emph * 3;
+    const idleHeadRot = Math.sin(t * F(0.37)) * 0.018 + Math.sin(t * F(0.91) + 2) * 0.006;
+    st.headRotT = idleHeadRot + st.gx * gH * 0.03 - st.yawnP * 0.05 + (talking ? Math.sin(t * F(3.3)) * 0.012 * st.env : 0) + st.sleep * 0.07 + (st.glanceT >= 0 ? -st.glanceDir * 0.02 * Math.sin(Math.PI * clamp(st.glanceT / 2, 0, 1)) : 0);
+    st.headDxT = st.gx * gH * 8 + Math.sin(t * F(0.37) + 1) * 1.2;
+    st.headDyT = talkBob + st.gy * gH * -3 - st.yawnP * 4 + st.sleep * 9 + Math.sin(t * F(breathRate)) * 0.6 + st.hover * -2;
     st.headRot = damp(st.headRot, st.headRotT, 12, dt); st.headDx = damp(st.headDx, st.headDxT, 10, dt); st.headDy = damp(st.headDy, st.headDyT, 14, dt);
     D.headRot = st.headRot; D.headDx = st.headDx; D.headDy = st.headDy;
     // ----- hair springs (driven by the head/body motion at each root) -----
@@ -201,18 +211,18 @@ export async function createLayered(rig, images) {
     for (const n of Object.keys(layers)) {
       const lay = layers[n], L = lay.L, pos = lay.pos, rest = lay.rest;
       let a = 1, ox = 0, oy = 0, rot = 0, piv = lay.pivot;
-      if (L.kind === 'eye') { ox = st.gx * 2.6; oy = -st.gy * 1.4 + (st.gy > 0 ? 0 : 0); a = 1 - Math.max(st.blink, st.sleep, st.yawnP); }
-      else if (L.kind === 'blink') { a = Math.max(st.blink, st.sleep, st.yawnP * 0.0); }
-      else if (L.kind === 'mouth') { a = mouthA[n] * (1 - st.yawnP); }
+      if (L.kind === 'eye') { ox = st.gx * 2.6 * (0.3 + 0.7 * st.sEye); oy = -st.gy * 1.4; }
+      else if (L.kind === 'blink') { a = clamp((0.45 - st.sEye) / 0.3, 0, 1); a = a * a * (3 - 2 * a); }
+      else if (L.kind === 'mouth') { a = mouthA[n]; }
       else if (L.kind === 'brow') {
-        oy = mb.dy + (L.side === 'L' ? mb.dyL : mb.dyR) + st.yawnP * -2;
+        oy = mb.dy + (L.side === 'L' ? mb.dyL : mb.dyR);
         rot = (L.side === 'L' ? 1 : -1) * mb.rot * -1;
-        a = 1 - st.yawnP;
-      } else if (L.kind === 'yawnFace') { a = st.yawnP; }
-      else if (L.kind === 'arm') {
-        const p = st.yawnP; a = sstep(0.02, 0.35, p);
-        const e = 1 - p;                                   // raise: slides up out of the cloak and swings in toward the mouth
-        ox = e * 150; oy = e * 330; rot = e * 0.55;
+      } else if (L.kind === 'arm') {
+        // physical raise: the whole arm layer travels from below the cloak line up to the mouth along a curved path (no opacity change)
+        const p = st.yawnP, e = 1 - p;
+        a = p > 0.002 ? 1 : 0;
+        ox = 2 * e * p * 150 + e * e * 175; oy = 2 * e * p * 250 + e * e * 660;
+        rot = e * e * 0.35 + e * p * 0.45;
       }
       lay.a = a; lay.mat.opacity = a; lay.mesh.visible = a > 0.004;
       if (!lay.mesh.visible) continue;
@@ -222,7 +232,11 @@ export async function createLayered(rig, images) {
         field(x, y, tmp2); let dx = tmp2[0], dy = tmp2[1];
         if (isHair) {
           const s = clamp((y - L.root[1]) / L.len, 0, 1), sw = Math.pow(s, 1.5);
-          dx += (sp.x + Math.sin(t * 1.15 + L.phase + s * 1.8) * L.amp * 0.45) * sw; dy += -Math.abs(sp.x) * 0.05 * sw;
+          dx += (sp.x + Math.sin(t * F(1.15) + L.phase + s * 1.8) * L.amp * 0.45) * sw; dy += -Math.abs(sp.x) * 0.05 * sw;
+        }
+        if (L.kind === 'eye' && st.sEye < 0.999) {   // lids come down: squash the open eye toward the lid line
+          const cx = L.cx, cy = L.cy, yl = 207, u = (x - cx) / 56, v = (y - cy) / 27, w = 1 - sstep(0.7, 1.0, Math.hypot(u, v));
+          if (y > yl) dy += (yl - y) * (1 - st.sEye) * w;
         }
         if (rot) { const r = rotAround(x, y, piv[0], piv[1], rot); dx += r[0] - x; dy += r[1] - y; }
         dx += ox; dy += oy;
