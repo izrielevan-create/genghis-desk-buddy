@@ -30,6 +30,13 @@ v6 adds anime VRM avatars next to the original Genghis shape.
 
 ![Settings](previews/v6-settings.png)
 
+## v6.1: 2D layered Genghis and the Grok voice
+
+- **Genghis (2D layered)** is a Live2D-style rig made from PNG layers cut from the owner's illustration, with a mesh-deform rig written for three.js (`src/renderer/layered-character.js`): breathing, weight shift, head tilt, hair/braid spring swing, scarf and cloak wave, blinking, look-at, hover surprise, brows (happy / concerned / smug / emphasis), and rare idles (yawn with hand over the mouth, glance away, small smile, deep breath).
+- **Talking** uses the PNGtuber approach: five mouth sprites (closed, slight, aa, oh, ee) swapped from the loudness and tone of the audio that is actually playing, with smoothing and hysteresis so it does not flicker. Brows lift on loud peaks and the head bobs a little with speech.
+- The layer art is **not in this repository** (`src/assets/layered/` is git-ignored). It ships only in the Windows zip. Without it the model simply does not appear in the picker.
+- **Grok voice.** Settings → Voice picks Grok (default, voice Ara) or the offline Piper voice. Grok speech uses xAI's text-to-speech API (`POST https://api.x.ai/v1/tts`, [docs](https://docs.x.ai/developers/model-capabilities/audio/text-to-speech)). The xAI key is stored only in the PC's `config.json`, is never shown again in Settings, and is never logged. With no key, or if the call fails, Piper speaks instead. Per xAI's pricing page, text-to-speech is $15 per million characters, about $0.003 for a 200-character reply.
+
 ## Screenshots (v5 shapes)
 
 Idle, listening, and talking:
@@ -120,6 +127,7 @@ Those files are not in this repo. [config.example.json](config.example.json) sho
 - **VRM sample "VRM1_Constraint_Twist_Sample"** (bundled as `vrm1-sample-pixiv.vrm`), © 2022 pixiv Inc., [VRM Public License 1.0](https://vrm.dev/licenses/1.0/): avatar use by everyone, commercial use allowed, redistribution and modification allowed, credit not required. Source: [vrm-c/vrm-specification samples](https://github.com/vrm-c/vrm-specification/tree/master/samples/VRM1_Constraint_Twist_Sample).
 - **Seed-san** (bundled as `seed-san.vrm`): Seed-san model by VirtualCast, Inc., VRM Public License 1.0, redistribution and modification allowed, **credit required** (this line). Source: [vrm-c/vrm-specification samples](https://github.com/vrm-c/vrm-specification/tree/master/samples/Seed-san).
 - **Layout ideas from [Project AIRI](https://github.com/moeru-ai/airi)** (MIT, Copyright (c) 2024-PRESENT Neko Ayaka): the floating button stack, the 3×3 control grid, and the card-style settings list. No AIRI code is copied; the layout is re-implemented here.
+- **xAI text-to-speech API** (optional, online, billed by xAI to the key's owner). Voices used: ara (default), eve, rex, sal, leo and others from the documented list.
 - **RobotExpressive** (optional character) by Tomás Laulhé ([Quaternius](https://www.patreon.com/quaternius)), CC0 1.0, with modifications by Don McCurdy. From the three.js examples (`examples/models/gltf/RobotExpressive`).
 - **[koffi](https://koffi.dev/)** 2.9.2 (MIT), vendored in `src/vendor/koffi`, used on Windows to sink the window in desktop-only mode.
 - **[Electron](https://www.electronjs.org/)** (MIT).

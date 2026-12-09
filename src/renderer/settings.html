@@ -47,7 +47,24 @@
   <section id="p-voice" class="page hidden" data-title="Voice">
     <div class="group">
       <label class="check"><input type="checkbox" id="voice"> Speak replies out loud</label>
-      <label for="voiceEngine">Voice</label>
+      <label for="voiceProvider">Voice provider</label>
+      <select id="voiceProvider">
+        <option value="grok">Grok voice (xAI, online) - default</option>
+        <option value="piper">Offline voice (Piper / Windows)</option>
+      </select>
+      <div id="grokRow">
+        <label for="grokVoice">Grok voice</label>
+        <select id="grokVoice">
+          <option value="ara">Ara (warm, friendly) - default</option><option value="eve">Eve (energetic, British)</option><option value="rex">Rex (confident, clear)</option>
+          <option value="sal">Sal (smooth, balanced)</option><option value="leo">Leo (authoritative, British)</option><option value="celeste">Celeste</option>
+          <option value="ursa">Ursa</option><option value="sirius">Sirius</option><option value="atlas">Atlas</option><option value="aurora">Aurora</option>
+          <option value="lumen">Lumen</option><option value="liora">Liora</option>
+        </select>
+        <label for="xaiKey">xAI API key</label>
+        <div class="row gap"><input type="password" id="xaiKey" autocomplete="off" spellcheck="false"><button id="clearXai">Clear</button></div>
+        <div class="hint">Kept only in this PC's settings file. It is never shown again and never logged. With no key, or if the call fails, the offline voice speaks instead. xAI bills about $15 per million characters, roughly $0.003 for a 200-character reply.</div>
+      </div>
+      <label for="voiceEngine">Offline voice</label>
       <select id="voiceEngine">
         <option value="natural">Natural voice (built in, offline) - recommended</option>
         <option value="windows">Windows voices</option>
@@ -57,7 +74,7 @@
       <label for="voiceRate">Speaking speed</label>
       <select id="voiceRate"><option value="0.9">Slower</option><option value="1">Normal</option><option value="1.12">A bit faster</option><option value="1.25">Faster</option></select>
       <div class="row gap"><button id="testVoice">Test the voice</button><span class="hint" id="voiceInfo"></span></div>
-      <div class="hint">Lip-sync follows the natural voice's loudness. A Grok voice option can slot in here later.</div>
+      <div class="hint">Lip-sync and mouth shapes follow the loudness and tone of whichever voice is speaking.</div>
     </div>
   </section>
 

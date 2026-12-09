@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createBlob, createGlb } from './character.js';
 import { createVrm } from './vrm-character.js';
+import { createLayered } from './layered-character.js';
 import { initDock } from './dock.js';
 import { listen, playWav, chime } from './voice-io.js';
 
@@ -20,7 +21,7 @@ let config = await api.getConfig();
 
 // ---------- three.js scene ----------
 const BUBBLE_SPACE = 160;
-const isVrmId = (m) => /^vrm(user)?:/.test(String(m || ''));
+const isVrmId = (m) => /^(vrm(user)?|layered):/.test(String(m || ''));
 let W = PREVIEW && !PREVIEW_VRM ? 600 : 340, H = PREVIEW && !PREVIEW_VRM ? 600 : 280;
 if (PREVIEW && !PREVIEW_VRM) { canvas.style.width = W + 'px'; canvas.style.height = H + 'px'; }
 let renderer;
@@ -51,7 +52,7 @@ function vrmCamera() {
   const vh = top - bottom, cy = (top + bottom) / 2;
   camera.fov = 22; camera.aspect = W / H;
   const d = (vh / 2) / Math.tan((camera.fov / 2) * Math.PI / 180);
-  const shift = (W > 0 ? (30 / W) : 0) * vh * camera.aspect; // ~30 px to the left
+  const shift = ch.layered ? 0 : (W > 0 ? (30 / W) : 0) * vh * camera.aspect; // VRM: ~30 px to the left
   camera.position.set(shift, cy, d); camera.lookAt(shift, cy, 0); camera.updateProjectionMatrix();
 }
 // layout: stage fills the window below the bubble space (VRM window is sized by main from screen height)
@@ -82,9 +83,8 @@ async function loadCharacter() {
   let next = null;
   try {
     if (isVrmId(m)) {
-      const r = await api.readModel(m);
-      if (!r || !r.ok) throw new Error('read model: ' + (r && r.error));
-      next = await createVrm(r.bytes);
+      if (/^layered:/.test(m)) { const rl = await api.readLayered(); if (!rl || !rl.ok) throw new Error('read layered: ' + (rl && rl.error)); next = await createLayered(rl.rig, rl.images); }
+      else { const r = await api.readModel(m); if (!r || !r.ok) throw new Error('read model: ' + (r && r.error)); next = await createVrm(r.bytes); }
       api.log('vrm loaded', { name: next.meta && (next.meta.name || next.meta.title), version: next.meta && next.meta.metaVersion });
     }
   } catch (e) { api.log('vrm load failed, using blob', String(e && e.message || e)); next = null; }
@@ -192,7 +192,7 @@ async function speak(text) {
   const clean = String(text).replace(/https?:\/\/\S+/g, 'the link').replace(/[*_`#>]/g, '').slice(0, 700);
   speaking = true;
   try {
-    if (config.voiceEngine !== 'windows') {
+    if (config.voiceEngine !== 'windows' || (config.voiceProvider !== 'piper' && config.hasXaiKey)) {
       const r = await api.synthesize(clean);
       if (seq !== speakSeq) return;
       if (r && r.ok) { player = await playWav(r.wav); await player.ended; return; }
@@ -592,7 +592,9 @@ function vrmDrive(dt) {
   if (previewSpeech != null) lvl = previewSpeech;
   else if (player) { speechLevel = speechLevel * 0.45 + player.level() * 0.55; lvl = speechLevel; }
   else if (speaking) lvl = 0.25 + 0.25 * Math.abs(Math.sin(now * 9));
-  ch.setSpeech(lvl);
+  let tone = null;
+  if (player && player.tone) tone = player.tone(); else if (speaking) tone = 0.5 + 0.45 * Math.sin(now * 5.3);
+  ch.setSpeech(lvl, tone);
 }
 function sampleHover() {
   let hit = false;
@@ -601,7 +603,9 @@ function sampleHover() {
   ch.setHover(hit && config.hoverReact !== false && !drag);
 }
 
-if (PREVIEW && PREVIEW_VRM) {
+if (PREVIEW && PREVIEW_VRM && ch.layered) {
+  runPreviewLayered();
+} else if (PREVIEW && PREVIEW_VRM) {
   requestAnimationFrame(frame);
   runPreviewVrm();
 } else if (PREVIEW) {
@@ -679,5 +683,54 @@ async function runPreviewVrm() {
   previewSpeech = null; speaking = false; hideBubble(); setMode('idle');
   setCur(window.innerWidth - 30, window.innerHeight - 40); dock.setOpen(true); await wait(900); await shot('vrm-grid');
   dock.setOpen(false);
+  api.previewDone();
+}
+
+// ---------- layered-character preview: deterministic frames for screenshots, GIFs and the talk test ----------
+async function runPreviewLayered() {
+  const wait = (ms) => new Promise(r => setTimeout(r, ms));
+  const FPS = 24, dt = 1 / FPS;
+  const toTone = (hz) => Math.min(1, Math.max(0, (hz - 450) / 1500));
+  const stepN = (n, fn) => { for (let i = 0; i < n; i++) { now += dt; fn && fn(i); ch.update(dt, null); } renderer.render(scene, camera); };
+  const grab = (name) => { renderer.render(scene, camera); api.previewShot(name, canvas.toDataURL('image/png')); };
+  const seq = async (dir, frames, fn) => { for (let i = 0; i < frames; i++) { now += dt; fn && fn(i); ch.update(dt, null); renderer.render(scene, camera); api.previewShot(dir + '/f' + String(i).padStart(3, '0'), canvas.toDataURL('image/png')); if (i % 12 === 0) await wait(5); } };
+  await wait(800);
+  ch.setGaze({ yaw: 0, pitch: 0, headW: 0, bodyW: 0 }); ch.setSpeech(null);
+  stepN(48); grab('layered-idle');
+  // every mouth sprite, close up on a still pose
+  const st = ch.state;
+  for (const [nm, lv, tn] of [['closed', null, 0.5], ['slight', 0.12, 0.5], ['aa', 0.6, 0.5], ['oh', 0.6, 0.1], ['ee', 0.6, 0.9]]) { ch.setSpeech(lv, tn); stepN(14); grab('layered-mouth-' + nm); }
+  ch.setSpeech(null); stepN(10);
+  ch.setHover(true); stepN(14); grab('layered-hover'); ch.setHover(false); stepN(14);
+  ch.setGaze({ yaw: 30, pitch: -6, headW: 0.8, bodyW: 0.5 }); stepN(30); grab('layered-look-right');
+  ch.setGaze({ yaw: -30, pitch: 4, headW: 0.8, bodyW: 0.5 }); stepN(30); grab('layered-look-left');
+  ch.setGaze({ yaw: 0, pitch: 0, headW: 0, bodyW: 0 }); stepN(30);
+  // yawn
+  ch.state.nextBlink = 99; ch.yawn();
+  await seq('yawn', Math.round(5.2 * FPS));
+  ch.setSpeech(null); stepN(24);
+  // sway/idle clip (hair + cloak + breathing), 4 s
+  ch.state.nextBlink = 1.2; ch.glanceAway();
+  await seq('idle', 5 * FPS);
+  // talk test from a real audio file (Piper test line), same level->mouth path as the app
+  const wavBytes = await api.previewWav();
+  if (wavBytes) {
+    const ac = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 44100, 44100);
+    const ab = (wavBytes.buffer ? wavBytes.buffer.slice(wavBytes.byteOffset, wavBytes.byteOffset + wavBytes.byteLength) : wavBytes);
+    const buf = await ac.decodeAudioData(ab); const pcm = buf.getChannelData(0); const sr = buf.sampleRate; const n = Math.ceil(buf.duration * FPS) + 8;
+    api.log('preview wav', { seconds: buf.duration, sr });
+    ch.setMode && 0; ch.play('talking'); stepN(6);
+    await seq('talk', n, (i) => {
+      const a = Math.floor(i * sr / FPS), N = 1024; if (a >= pcm.length - N) { ch.setSpeech(null); return; }
+      let sum = 0; for (let k = 0; k < N; k++) sum += pcm[a + k] * pcm[a + k]; const rms = Math.sqrt(sum / N); const lvl = Math.min(1, rms * 5 * 1.6);
+      // spectral centroid from a coarse DFT (64 bins)
+      let num = 0, den = 0; for (let b = 2; b < 96; b++) { let re = 0, im = 0; const w = 2 * Math.PI * b / N; for (let k = 0; k < N; k += 4) { re += pcm[a + k] * Math.cos(w * k); im -= pcm[a + k] * Math.sin(w * k); } const mag = Math.hypot(re, im); num += b * mag; den += mag; }
+      const hz = den > 1e-6 ? (num / den) * (sr / N) : 0; ch.setSpeech(lvl > 0.03 ? lvl : 0, den > 1e-6 ? toTone(hz) : 0.5);
+    });
+    ch.setSpeech(null); ch.play('idle'); stepN(12);
+  }
+  // full window with the dock + grid
+  document.body.classList.add('hovering'); dock.setOpen(true); await wait(500); renderer.render(scene, camera);
+  await api.previewCapture('layered-grid'); api.previewShot('layered-grid.canvas', canvas.toDataURL('image/png')); dock.setOpen(false);
   api.previewDone();
 }

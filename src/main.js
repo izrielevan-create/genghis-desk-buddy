@@ -58,6 +58,9 @@ const DEFAULT_CONFIG = {
   voice: true,            // speak replies
   voiceEngine: 'natural', // 'natural' (bundled Piper neural voice) | 'windows' (built-in Windows voices)
   voiceName: '',
+  voiceProvider: 'grok',   // 'grok' (xAI text-to-speech, needs an xAI API key) | 'piper' (offline). Grok falls back to Piper automatically.
+  grokVoice: 'ara',
+  xaiKey: '',             // stored only in this config file; never sent to Settings, never logged
   voiceRate: 1.0,
   listenAfterReply: false, // keep the conversation going: listen again after he finishes talking
   wander: true,
@@ -121,11 +124,14 @@ function onSomeScreen(x, y) {
 function placePet(x, y) { if (petWin && !petWin.isDestroyed()) petWin.setBounds({ x: Math.round(x), y: Math.round(y), width: WIN_W, height: WIN_H }); }
 
 // ---------- character models (bundled + user VRMs) ----------
-const isVrm = (m) => /^vrm(user)?:/.test(String(m || ''));
+const isVrm = (m) => /^(vrm(user)?|layered):/.test(String(m || ''));
+const layeredDir = () => path.join(__dirname, 'assets', 'layered');
+const hasLayered = () => fs.existsSync(path.join(layeredDir(), 'rig-layers.json'));
 function userModelsDir() { return path.join(app.getPath('userData'), 'models'); }
 function bundledVrms() { try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'assets', 'vrm', 'models.json'), 'utf8')); } catch (e) { log('models.json unreadable', String(e)); return []; } }
 function listModels() {
   const out = [{ id: 'blob', name: 'Genghis (3D Grok Bot shape)', kind: 'blob' }, { id: 'robot', name: 'Robot (RobotExpressive, CC0)', kind: 'glb' }];
+  if (hasLayered()) out.push({ id: 'layered:genghis', name: 'Genghis (2D layered)', kind: 'layered', bundled: true, license: 'Original art by the owner', credit: '' });
   for (const m of bundledVrms()) out.push({ id: 'vrm:' + m.id, name: m.name, kind: 'vrm', bundled: true, license: m.license, credit: m.credit });
   try { fs.mkdirSync(userModelsDir(), { recursive: true }); for (const f of fs.readdirSync(userModelsDir()).filter(f => /\.vrm$/i.test(f)).sort()) out.push({ id: 'vrmuser:' + f, name: f.replace(/\.vrm$/i, '') + ' (your file)', kind: 'vrm', bundled: false }); }
   catch (e) { log('user models dir', String(e)); }
@@ -159,7 +165,8 @@ function computeWinSize() {
   const wa = screen.getPrimaryDisplay().workArea;
   const eff = Math.min(2.2, Math.max(0.4, (Number(config.scale) || 1) * (config.expanded ? 1.3 : 1)));
   const canvasH = Math.round(Math.min(wa.height * 0.85, Math.max(220, wa.height * 0.34 * eff)));
-  const w = Math.max(300, Math.round(canvasH * 0.62) + 64); // + room for the floating buttons on the right
+  const layered = /^layered:/.test(String(config.model || ''));
+  const w = Math.max(300, Math.round(canvasH * (layered ? 1.27 : 0.62)) + 64); // + room for the floating buttons on the right
   return { w, h: canvasH + BUBBLE_SPACE };
 }
 function applyWinSize() {
@@ -304,7 +311,7 @@ function modelMenu() { return Menu.buildFromTemplate([
   { label: 'Load VRM file…', click: () => loadVrmFile().catch(e => log('load vrm failed', String(e))) },
   { label: 'Open models folder', click: () => { fs.mkdirSync(userModelsDir(), { recursive: true }); shell.openPath(userModelsDir()); } },
 ]); }
-function publicConfig() { const { webhookKey, ntfyToken, ...rest } = config; return { ...rest, hasKey: !!webhookKey, version: APP_VERSION, talkKeyLabel: prettyKey(config.talkKey), chatKey: 'Ctrl+Alt+Space' }; }
+function publicConfig() { const { webhookKey, ntfyToken, xaiKey, ...rest } = config; return { ...rest, hasKey: !!webhookKey, hasXaiKey: !!xaiKey, version: APP_VERSION, talkKeyLabel: prettyKey(config.talkKey), chatKey: 'Ctrl+Alt+Space' }; }
 
 // ---------- tray + right-click menu ----------
 function appIcon() {
@@ -404,12 +411,12 @@ ipcMain.handle('get-config', (e) => {
   // only the Settings window gets the key back (to show it); the pet never needs it
   const full = settingsWin && e.sender === settingsWin.webContents;
   // secrets never leave the main process: Settings only learns whether they are set
-  return full ? { ...publicConfig(), hasNtfyToken: !!config.ntfyToken, userData: app.getPath('userData'), voiceAvail: voiceStatus() } : publicConfig();
+  return full ? { ...publicConfig(), hasNtfyToken: !!config.ntfyToken, hasXaiKey: !!config.xaiKey, userData: app.getPath('userData'), voiceAvail: voiceStatus() } : publicConfig();
 });
 ipcMain.handle('save-config', (_e, patch) => {
   patch = Object.assign({}, patch);
   for (const k of Object.keys(patch)) if (!(k in DEFAULT_CONFIG)) delete patch[k];
-  for (const k of ['webhookKey', 'ntfyToken']) if (k in patch && !String(patch[k] || '').trim()) delete patch[k]; // empty = keep saved secret (use clear-secret to remove)
+  for (const k of ['webhookKey', 'ntfyToken', 'xaiKey']) if (k in patch && !String(patch[k] || '').trim()) delete patch[k]; // empty = keep saved secret (use clear-secret to remove)
   const topicChanged = patch.ntfyTopic && patch.ntfyTopic !== config.ntfyTopic;
   const serverChanged = patch.ntfyServer && patch.ntfyServer !== config.ntfyServer;
   config = Object.assign({}, config, patch);
@@ -422,11 +429,18 @@ ipcMain.handle('save-config', (_e, patch) => {
   if ('autostart' in patch) applyAutostart();
   send('config', publicConfig());
   buildTray();
-  return { ...publicConfig(), hasNtfyToken: !!config.ntfyToken, userData: app.getPath('userData'), voiceAvail: voiceStatus() };
+  return { ...publicConfig(), hasNtfyToken: !!config.ntfyToken, hasXaiKey: !!config.xaiKey, userData: app.getPath('userData'), voiceAvail: voiceStatus() };
+});
+ipcMain.handle('read-layered', () => {
+  try {
+    const dir = layeredDir(); const rig = JSON.parse(fs.readFileSync(path.join(dir, 'rig-layers.json'), 'utf8')); const images = {};
+    for (const L of rig.layers) images[L.file] = fs.readFileSync(path.join(dir, path.basename(L.file)));
+    return { ok: true, rig, images };
+  } catch (e) { log('read-layered failed', String(e && e.message || e)); return { ok: false, error: String(e && e.message || e) }; }
 });
 ipcMain.handle('clear-secret', (_e, which) => {
-  if (which === 'webhookKey' || which === 'ntfyToken') { config[which] = ''; saveConfig(); send('config', publicConfig()); }
-  return { ...publicConfig(), hasNtfyToken: !!config.ntfyToken, userData: app.getPath('userData'), voiceAvail: voiceStatus() };
+  if (which === 'webhookKey' || which === 'ntfyToken' || which === 'xaiKey') { config[which] = ''; saveConfig(); send('config', publicConfig()); }
+  return { ...publicConfig(), hasNtfyToken: !!config.ntfyToken, hasXaiKey: !!config.xaiKey, userData: app.getPath('userData'), voiceAvail: voiceStatus() };
 });
 ipcMain.handle('new-topic', () => newTopic());
 ipcMain.handle('list-models', () => listModels());
@@ -452,9 +466,17 @@ ipcMain.handle('transcribe', async (_e, wav) => {
   try { const r = await voice.transcribe(Buffer.from(wav)); log('stt', { engine: r.engine, ms: r.ms, chars: r.text.length, warning: r.warning }); return { ok: true, ...r }; }
   catch (e) { log('stt failed', String(e.message || e)); return { ok: false, error: String(e.message || e) }; }
 });
+const { synthesizeGrok, GROK_VOICES } = require('./grok-tts');
+const grokUrl = () => (SMOKE && process.env.GENGHIS_TTS_URL) || undefined; // test hook only under GENGHIS_SMOKE=1
 ipcMain.handle('synthesize', async (_e, text) => {
-  try { const r = await voice.synthesize(String(text || ''), { lengthScale: 1 / (Number(config.voiceRate) || 1) }); log('tts', { engine: r.engine, ms: r.ms }); return { ok: true, wav: r.wav, ms: r.ms }; }
-  catch (e) { log('tts failed', String(e.message || e)); return { ok: false, error: String(e.message || e) }; }
+  text = String(text || '');
+  if (config.voiceProvider !== 'piper' && config.xaiKey) {
+    const t0 = Date.now();
+    try { const wav = await synthesizeGrok({ key: config.xaiKey, voice: config.grokVoice, text, speed: config.voiceRate, url: grokUrl() }); log('tts', { engine: 'grok', voice: config.grokVoice, chars: text.length, ms: Date.now() - t0 }); return { ok: true, wav, ms: Date.now() - t0, engine: 'grok' }; }
+    catch (e) { log('grok tts failed, falling back to Piper:', String(e && e.name === 'AbortError' ? 'timeout' : (e && e.message || e)).replace(/Bearer\s+\S+/g, 'Bearer ***')); }
+  }
+  try { const r = await voice.synthesize(text, { lengthScale: 1 / (Number(config.voiceRate) || 1) }); log('tts', { engine: r.engine, ms: r.ms }); return { ok: true, wav: r.wav, ms: r.ms, engine: 'piper' }; }
+  catch (e) { return { ok: false, error: String(e && e.message || e) }; }
 });
 
 ipcMain.on('set-interactive', (_e, on) => {
@@ -517,6 +539,7 @@ ipcMain.handle('preview-capture', async (_e, name) => {
   const out = path.join(PREVIEW_DIR, name + '.png'); fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, img.toPNG()); console.log('preview captured', name); return true;
 });
+ipcMain.handle('preview-wav', () => { try { return PREVIEW_DIR && process.env.GENGHIS_PREVIEW_WAV ? fs.readFileSync(process.env.GENGHIS_PREVIEW_WAV) : null; } catch { return null; } });
 ipcMain.on('preview-done', () => { if (PREVIEW_DIR) setTimeout(() => app.quit(), 200); });
 
 // ---------- smoke-test hooks (only when GENGHIS_SMOKE=1) ----------
@@ -552,7 +575,7 @@ else {
     session.defaultSession.setPermissionRequestHandler((_wc, perm, cb, details) => cb(allow(perm, details)));
     session.defaultSession.setPermissionCheckHandler((_wc, perm) => perm === 'media' || perm === 'speaker-selection');
     loadAll();
-    if (PREVIEW_DIR && process.env.GENGHIS_PREVIEW_MODEL) { config.model = process.env.GENGHIS_PREVIEW_MODEL; if (process.env.GENGHIS_PREVIEW_EXPANDED) config.expanded = true; }
+    if (PREVIEW_DIR && process.env.GENGHIS_PREVIEW_MODEL) { config.model = process.env.GENGHIS_PREVIEW_MODEL; if (process.env.GENGHIS_PREVIEW_EXPANDED) config.expanded = true; if (process.env.GENGHIS_PREVIEW_SCALE) config.scale = Number(process.env.GENGHIS_PREVIEW_SCALE) || 1; }
     createPetWindow();
     startCursorFeed();
     if (PREVIEW_DIR) return;

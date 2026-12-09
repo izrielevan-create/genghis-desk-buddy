@@ -6,6 +6,8 @@ contextBridge.exposeInMainWorld('pet', {
   newTopic: () => ipcRenderer.invoke('new-topic'),
   listModels: () => ipcRenderer.invoke('list-models'),
   clearSecret: (which) => ipcRenderer.invoke('clear-secret', String(which)),
+  readLayered: () => ipcRenderer.invoke('read-layered'),
+  previewWav: () => ipcRenderer.invoke('preview-wav'),
   readModel: (id) => ipcRenderer.invoke('read-model', String(id)),
   loadVrmFile: () => ipcRenderer.invoke('load-vrm-file'),
   openModelsFolder: () => ipcRenderer.invoke('open-models-folder'),

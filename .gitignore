@@ -29,3 +29,6 @@ Thumbs.db
 *.tmp
 *.swp
 *~
+
+# Owner artwork (layered 2D Genghis) is shipped in the Windows zip only, never committed
+src/assets/layered/

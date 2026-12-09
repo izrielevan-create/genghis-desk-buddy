@@ -75,7 +75,7 @@ export async function playWav(bytes) {
   const ab = bytes instanceof ArrayBuffer ? bytes : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
   const buf = await ctx.decodeAudioData(ab);
   const src = ctx.createBufferSource(); src.buffer = buf;
-  const an = ctx.createAnalyser(); an.fftSize = 512; const arr = new Uint8Array(an.fftSize);
+  const an = ctx.createAnalyser(); an.fftSize = 512; const arr = new Uint8Array(an.fftSize); const fq = new Uint8Array(an.frequencyBinCount);
   src.connect(an); an.connect(ctx.destination);
   let endedResolve; const ended = new Promise(r => { endedResolve = r; });
   src.onended = () => { ctx.close().catch(() => {}); endedResolve(); };
@@ -84,6 +84,8 @@ export async function playWav(bytes) {
     duration: buf.duration,
     stop: () => { try { src.stop(); } catch {} },
     ended,
+    // 0 = dark/round vowel (oh), 1 = bright vowel (ee): from the spectral centroid of the live audio
+    tone: () => { try { an.getByteFrequencyData(fq); let n = 0, d = 0; for (let i = 2; i < fq.length; i++) { n += i * fq[i]; d += fq[i]; } return d < 40 ? 0.5 : toneFromHz((n / d) * (ctx.sampleRate / an.fftSize)); } catch { return 0.5; } },
     level: () => { try { an.getByteTimeDomainData(arr); let s = 0; for (let i = 0; i < arr.length; i++) { const x = (arr[i] - 128) / 128; s += x * x; } return Math.min(1, Math.sqrt(s / arr.length) * 5); } catch { return 0; } },
   };
 }
@@ -98,3 +100,5 @@ export function chime(up = true) {
     setTimeout(() => ctx.close().catch(() => {}), 600);
   } catch {}
 }
+
+export const toneFromHz = (hz) => Math.min(1, Math.max(0, (hz - 450) / 1500));

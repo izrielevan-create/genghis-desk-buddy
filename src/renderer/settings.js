@@ -72,6 +72,11 @@ function fillVoices() {
   sel.value = (cfg && cfg.voiceName) || '';
 }
 speechSynthesis.onvoiceschanged = fillVoices;
+$('voiceProvider').onchange = () => { $('grokRow').style.display = $('voiceProvider').value === 'grok' ? 'block' : 'none'; quick('voiceProvider', $('voiceProvider').value); };
+$('grokVoice').onchange = () => quick('grokVoice', $('grokVoice').value);
+$('xaiKey').onchange = async () => { const v = $('xaiKey').value.trim().replace(/^Bearer\s+/i, ''); if (!v) return; cfg = await P.saveConfig({ xaiKey: v }); $('xaiKey').value = ''; xaiState(); status('xAI key saved on this PC.', true); };
+$('clearXai').onclick = async () => { cfg = await P.clearSecret('xaiKey'); xaiState(); status('xAI key cleared. The offline voice will speak.', true); };
+function xaiState() { $('xaiKey').value = ''; $('xaiKey').placeholder = cfg.hasXaiKey ? '•••••••• saved (paste a new key to replace)' : 'xai-… (paste your xAI API key)'; }
 $('voiceEngine').onchange = () => { $('winVoiceRow').style.display = $('voiceEngine').value === 'windows' ? 'block' : 'none'; quick('voiceEngine', $('voiceEngine').value); };
 $('voiceRate').onchange = () => quick('voiceRate', Number($('voiceRate').value) || 1);
 $('voiceName').onchange = () => quick('voiceName', $('voiceName').value);
@@ -79,12 +84,12 @@ $('voice').onchange = () => quick('voice', $('voice').checked);
 $('testVoice').onclick = async () => {
   status('Making the voice…', null);
   const text = 'Genghis here. Voice check, loud and clear, chief.';
-  if ($('voiceEngine').value === 'windows') { const u = new SpeechSynthesisUtterance(text); const v = speechSynthesis.getVoices().find(v => v.name === $('voiceName').value); if (v) u.voice = v; speechSynthesis.speak(u); status('Playing (Windows voice).', true); return; }
+  if ($('voiceEngine').value === 'windows' && !($('voiceProvider').value === 'grok' && cfg.hasXaiKey)) { const u = new SpeechSynthesisUtterance(text); const v = speechSynthesis.getVoices().find(v => v.name === $('voiceName').value); if (v) u.voice = v; speechSynthesis.speak(u); status('Playing (Windows voice).', true); return; }
   const t0 = performance.now(); const r = await P.synthesize(text);
   if (!r.ok) { status('Natural voice failed: ' + r.error + ' (switch to Windows voices)', false); return; }
   const ctx = new AudioContext(); const buf = await ctx.decodeAudioData(r.wav.buffer.slice(r.wav.byteOffset, r.wav.byteOffset + r.wav.byteLength));
   const src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination); src.start();
-  status(`Playing (natural voice, made in ${Math.round(performance.now() - t0)} ms).`, true);
+  status(`Playing (${r.engine === 'grok' ? 'Grok voice ' + $('grokVoice').value : 'offline voice'}, made in ${Math.round(performance.now() - t0)} ms).` + ($('voiceProvider').value === 'grok' && r.engine !== 'grok' ? ' Grok voice not used: add a key or check the connection.' : ''), true);
 };
 
 // ---------- hearing ----------
@@ -172,6 +177,8 @@ async function load() {
   $('scale').value = cfg.scale || 1; $('scale').oninput();
   $('shape').value = cfg.shape || 'teardrop'; $('color').value = cfg.color || DEFAULT_COLOR; $('colorHex').value = $('color').value; markSwatch($('color').value);
   $('voice').checked = !!cfg.voice; $('listenAfterReply').checked = !!cfg.listenAfterReply;
+  $('voiceProvider').value = cfg.voiceProvider === 'piper' ? 'piper' : 'grok'; $('grokVoice').value = cfg.grokVoice || 'ara'; if (!$('grokVoice').value) $('grokVoice').value = 'ara';
+  $('grokRow').style.display = $('voiceProvider').value === 'grok' ? 'block' : 'none'; xaiState();
   $('voiceEngine').value = cfg.voiceEngine === 'windows' ? 'windows' : 'natural'; $('voiceRate').value = String(cfg.voiceRate || 1); if (!$('voiceRate').value) $('voiceRate').value = '1';
   $('winVoiceRow').style.display = $('voiceEngine').value === 'windows' ? 'block' : 'none';
   const va = cfg.voiceAvail || {}; $('voiceInfo').textContent = `Speech-to-text: ${va.whisper ? 'built-in' : (va.windowsSpeech ? 'Windows' : 'missing')} · Voice: ${va.piper ? 'natural' : 'Windows'}`;
